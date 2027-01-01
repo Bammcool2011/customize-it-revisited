@@ -149,6 +149,7 @@ namespace CustomizeItRevisited
                 {
                     ShowPendingReport();
                     GameApi.RaiseValuesChangedForLoad();
+                    GameApi.RaiseCityLoaded();
                 });
             });
         }

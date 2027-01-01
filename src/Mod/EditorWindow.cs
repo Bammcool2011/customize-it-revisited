@@ -19,7 +19,6 @@ namespace CustomizeItRevisited
             public string BoundBuilding;
             public string BoundField;
             public ValueRowState State;
-            public bool Dirty;
         }
 
         private CityUi _ui;
@@ -27,6 +26,9 @@ namespace CustomizeItRevisited
         private readonly UiBindings _bind = new UiBindings();
         private string _buildingName;
         private string _buildingTitle;
+        private string _titleFull = string.Empty;
+        private string _subtitleFull = string.Empty;
+        private string _statusFull = string.Empty;
         private string _query = string.Empty;
         private bool _binding;
         private bool _statusShown;
@@ -37,8 +39,9 @@ namespace CustomizeItRevisited
         private ValueList _list;
         private WindowActions _actions;
         private readonly List<ValueSnapshot> _snapshots = new List<ValueSnapshot>();
-        private readonly Dictionary<string, string> _drafts = new Dictionary<string, string>(StringComparer.Ordinal);
-        private readonly Dictionary<string, string> _refusals = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly FieldEdits _edits = new FieldEdits();
+        private readonly Dictionary<string, Dictionary<string, decimal>> _lastCurrentByBuilding =
+            new Dictionary<string, Dictionary<string, decimal>>(StringComparer.Ordinal);
         private readonly List<UILabel> _headers = new List<UILabel>();
         private readonly List<RowWidget> _rows = new List<RowWidget>();
 
@@ -121,6 +124,7 @@ namespace CustomizeItRevisited
             {
                 if (_binding)
                     return;
+                FlushCurrentBuildingDrafts();
                 _query = value ?? string.Empty;
                 if (_placeholder != null)
                     _placeholder.isVisible = _query.Length == 0;
@@ -128,11 +132,13 @@ namespace CustomizeItRevisited
                 ReloadList();
             });
 
-            _placeholder = UiWidgets.Label(this, "SearchPlaceholder", "Search values", 0.8f, UiStyle.Muted,
+            _placeholder = UiWidgets.Label(this, "SearchPlaceholder", "Search values, e.g. radius", 0.8f, UiStyle.Muted,
                 UIHorizontalAlignment.Left);
 
             _statusLabel = UiWidgets.Label(this, "Status", string.Empty, 0.75f, UiStyle.Warning,
                 UIHorizontalAlignment.Left);
+            _statusLabel.isInteractive = true;
+            _statusLabel.canFocus = false;
             _statusLabel.isVisible = false;
 
             _columnHeader = AddUIComponent<UIPanel>();
@@ -165,6 +171,7 @@ namespace CustomizeItRevisited
                     float next = VirtualList.ClampScroll(_scroll - delta * 48f, _list.TotalHeight, _viewport.height);
                     if (next != _scroll)
                     {
+                        FlushCurrentBuildingDrafts();
                         _scroll = next;
                         Rebind();
                     }
@@ -297,6 +304,7 @@ namespace CustomizeItRevisited
             _paste.relativePosition = new Vector3(12f + copyW + 8f, 8f, 0f);
             _resetAll.width = resetAllW;
             _resetAll.relativePosition = new Vector3(w - 12f - resetAllW, 8f, 0f);
+            FitChrome();
         }
 
         private void ColumnWidths(float vw, out float labelW, out float origW, out float curW, out float resetW,
@@ -306,9 +314,7 @@ namespace CustomizeItRevisited
             origW = Mathf.Min(84f, Mathf.Max(48f, vw * 0.2f));
             curW = Mathf.Min(108f, Mathf.Max(58f, vw * 0.26f));
             resetW = 48f;
-            labelW = Mathf.Max(70f, vw - 6f - origW - curW - resetW - gap * 3f - 6f);
-            if (labelW < 70f)
-                labelW = Mathf.Max(40f, vw - 6f - origW - curW - resetW - gap * 3f - 6f);
+            labelW = Mathf.Max(40f, vw - 6f - origW - curW - resetW - gap * 3f - 6f);
         }
 
         private void LayoutPools()
@@ -316,11 +322,6 @@ namespace CustomizeItRevisited
             if (_viewport == null)
                 return;
             float vw = _viewport.width;
-            float labelW, origW, curW, resetW, gap;
-            ColumnWidths(vw, out labelW, out origW, out curW, out resetW, out gap);
-            float origX = 6f + labelW + gap;
-            float curX = origX + origW + gap;
-            float resetX = curX + curW + gap;
             foreach (UILabel header in _headers)
             {
                 if (header == null)
@@ -329,43 +330,94 @@ namespace CustomizeItRevisited
             }
             foreach (RowWidget row in _rows)
             {
-                if (row == null)
-                    continue;
-                if (row.Panel != null)
-                {
-                    row.Panel.width = vw;
-                    row.Panel.height = ValueWindow.RowHeight;
-                }
-                if (row.Label != null)
-                {
-                    row.Label.relativePosition = new Vector3(6f, 0f, 0f);
-                    row.Label.width = labelW;
-                    row.Label.height = 20f;
-                }
-                if (row.Hint != null)
-                {
-                    row.Hint.relativePosition = new Vector3(6f, 20f, 0f);
-                    row.Hint.width = labelW;
-                    row.Hint.height = 18f;
-                }
-                if (row.Original != null)
-                {
-                    row.Original.relativePosition = new Vector3(origX, 0f, 0f);
-                    row.Original.width = origW;
-                    row.Original.height = ValueWindow.RowHeight;
-                }
-                if (row.Field != null)
-                {
-                    row.Field.relativePosition = new Vector3(curX, 8f, 0f);
-                    row.Field.width = curW;
-                    row.Field.height = 28f;
-                }
-                if (row.Reset != null)
-                {
-                    row.Reset.relativePosition = new Vector3(resetX, 10f, 0f);
-                    row.Reset.width = resetW;
-                    row.Reset.height = 24f;
-                }
+                if (row != null)
+                    LayoutRowWidget(row, vw);
+            }
+        }
+
+        private void LayoutRowWidget(RowWidget row, float vw)
+        {
+            if (row == null)
+                return;
+            float labelW, origW, curW, resetW, gap;
+            ColumnWidths(vw, out labelW, out origW, out curW, out resetW, out gap);
+            float origX = 6f + labelW + gap;
+            float curX = origX + origW + gap;
+            float resetX = curX + curW + gap;
+            if (row.Panel != null)
+            {
+                row.Panel.width = vw;
+                row.Panel.height = ValueWindow.RowHeight;
+            }
+            if (row.Label != null)
+            {
+                row.Label.relativePosition = new Vector3(6f, 0f, 0f);
+                row.Label.width = labelW;
+                row.Label.height = 20f;
+            }
+            if (row.Hint != null)
+            {
+                row.Hint.relativePosition = new Vector3(6f, 20f, 0f);
+                row.Hint.width = labelW;
+                row.Hint.height = 18f;
+            }
+            if (row.Original != null)
+            {
+                row.Original.relativePosition = new Vector3(origX, 0f, 0f);
+                row.Original.width = origW;
+                row.Original.height = ValueWindow.RowHeight;
+            }
+            if (row.Field != null)
+            {
+                row.Field.relativePosition = new Vector3(curX, 8f, 0f);
+                row.Field.width = curW;
+                row.Field.height = 28f;
+            }
+            if (row.Reset != null)
+            {
+                row.Reset.relativePosition = new Vector3(resetX, 10f, 0f);
+                row.Reset.width = resetW;
+                row.Reset.height = 24f;
+            }
+        }
+
+        private static int MaxChars(float width, float scale)
+        {
+            float charWidth = Mathf.Max(4f, 10f * scale);
+            int count = (int)Mathf.Floor(width / charWidth);
+            return count < 1 ? 1 : count;
+        }
+
+        private static bool FitLabel(UILabel label, string text, float width)
+        {
+            if (label == null)
+                return false;
+            string full = text ?? string.Empty;
+            string shown = TextFit.Shorten(full, MaxChars(width, label.textScale));
+            if (label.text != shown)
+                label.text = shown;
+            bool shortened = !string.Equals(shown, full, StringComparison.Ordinal);
+            label.tooltip = shortened ? full : string.Empty;
+            return shortened;
+        }
+
+        private void FitChrome()
+        {
+            FitLabel(_title, _titleFull, _title == null ? 0f : _title.width);
+            FitLabel(_subtitle, _subtitleFull, _subtitle == null ? 0f : _subtitle.width);
+            FitLabel(_statusLabel, _statusFull, _statusLabel == null ? 0f : _statusLabel.width);
+            bool shortTitle = _title != null && !string.Equals(_title.text, _titleFull, StringComparison.Ordinal);
+            bool shortSub = _subtitle != null && !string.Equals(_subtitle.text, _subtitleFull, StringComparison.Ordinal);
+            if (_drag != null)
+            {
+                if (shortTitle && shortSub)
+                    _drag.tooltip = _titleFull + " - " + _subtitleFull;
+                else if (shortTitle)
+                    _drag.tooltip = _titleFull;
+                else if (shortSub)
+                    _drag.tooltip = _subtitleFull;
+                else
+                    _drag.tooltip = string.Empty;
             }
         }
 
@@ -373,13 +425,13 @@ namespace CustomizeItRevisited
         {
             if (_disposed || string.IsNullOrEmpty(name))
                 return;
-            if (!string.IsNullOrEmpty(_buildingName) &&
-                !string.Equals(_buildingName, name, StringComparison.Ordinal))
-                FlushPending();
+            bool switching = !string.IsNullOrEmpty(_buildingName) &&
+                !string.Equals(_buildingName, name, StringComparison.Ordinal);
+            if (switching)
+                FlushCurrentBuildingDrafts();
             _buildingName = name;
             _buildingTitle = title ?? name;
-            _drafts.Clear();
-            _refusals.Clear();
+            _titleFull = _buildingTitle;
             _scroll = 0f;
             _query = string.Empty;
             _binding = true;
@@ -394,9 +446,7 @@ namespace CustomizeItRevisited
             }
             if (_placeholder != null)
                 _placeholder.isVisible = true;
-            if (_title != null)
-                _title.text = _buildingTitle;
-            LoadSnapshots();
+            LoadSnapshotsForCurrent(true);
             ReloadList();
             isVisible = true;
             BringToFront();
@@ -414,7 +464,10 @@ namespace CustomizeItRevisited
         {
             if (_disposed)
                 return;
-            FlushPending();
+            if (GameApi.GetCityStatus() == CityStatus.Active)
+                FlushCurrentBuildingDrafts();
+            else
+                _edits.Clear();
             isVisible = false;
         }
 
@@ -422,6 +475,14 @@ namespace CustomizeItRevisited
         {
             _disposed = true;
             _bind.DetachAll();
+        }
+
+        private Dictionary<string, decimal> CurrentMap()
+        {
+            var map = new Dictionary<string, decimal>(StringComparer.Ordinal);
+            for (int i = 0; i < _snapshots.Count; i++)
+                map[_snapshots[i].Field] = _snapshots[i].Current;
+            return map;
         }
 
         private void LoadSnapshots()
@@ -440,7 +501,21 @@ namespace CustomizeItRevisited
             }
         }
 
-        public void RefreshFromGame(bool clearDrafts)
+        private void LoadSnapshotsForCurrent(bool retain)
+        {
+            string building = _buildingName;
+            Dictionary<string, decimal> oldMap = null;
+            bool hasOld = !string.IsNullOrEmpty(building) &&
+                _lastCurrentByBuilding.TryGetValue(building, out oldMap);
+            LoadSnapshots();
+            Dictionary<string, decimal> newMap = CurrentMap();
+            if (!string.IsNullOrEmpty(building))
+                _lastCurrentByBuilding[building] = newMap;
+            if (retain && hasOld && !string.IsNullOrEmpty(building))
+                _edits.RetainUnchanged(building, oldMap, newMap);
+        }
+
+        public void RefreshFromGame()
         {
             if (_disposed)
                 return;
@@ -449,12 +524,7 @@ namespace CustomizeItRevisited
                 UpdateActions();
                 return;
             }
-            if (clearDrafts)
-            {
-                _drafts.Clear();
-                _refusals.Clear();
-            }
-            LoadSnapshots();
+            LoadSnapshotsForCurrent(true);
             ReloadList();
         }
 
@@ -468,6 +538,7 @@ namespace CustomizeItRevisited
             if (wasStatus != _statusShown)
                 LayoutChrome();
             LayoutPools();
+            FitChrome();
             Rebind();
         }
 
@@ -480,10 +551,10 @@ namespace CustomizeItRevisited
             _actions = WindowRules.Compute(status, changed, GameApi.CanUndo(), _ui == null ? 0 : _ui.ClipboardCount);
             string statusText = WindowMessages.Status(status);
             bool showStatus = !string.IsNullOrEmpty(statusText);
+            _statusFull = statusText ?? string.Empty;
+            _subtitleFull = _list == null ? string.Empty : _list.Subtitle;
             if (_statusLabel != null)
             {
-                if (_statusLabel.text != (statusText ?? string.Empty))
-                    _statusLabel.text = statusText ?? string.Empty;
                 if (_statusLabel.isVisible != showStatus)
                     _statusLabel.isVisible = showStatus;
             }
@@ -496,14 +567,14 @@ namespace CustomizeItRevisited
                 _copy.isEnabled = _actions.CanCopy;
             if (_paste != null)
                 _paste.isEnabled = _actions.CanPaste;
-            if (_subtitle != null && _list != null && _subtitle.text != _list.Subtitle)
-                _subtitle.text = _list.Subtitle;
+            FitChrome();
         }
 
         private UILabel CreateHeaderWidget()
         {
             UILabel label = UiWidgets.Label(_viewport, "Group", string.Empty, 0.82f, UiStyle.Blue,
                 UIHorizontalAlignment.Left);
+            label.isVisible = false;
             _headers.Add(label);
             return label;
         }
@@ -513,12 +584,15 @@ namespace CustomizeItRevisited
             RowWidget widget = new RowWidget();
             widget.Panel = _viewport.AddUIComponent<UIPanel>();
             widget.Panel.name = "Row";
-            widget.Panel.isInteractive = false;
+            widget.Panel.isInteractive = true;
             widget.Panel.canFocus = false;
             widget.Panel.autoLayout = false;
             widget.Panel.clipChildren = false;
             widget.Panel.backgroundSprite = "MenuPanel";
             widget.Panel.color = UiStyle.Panel;
+            widget.Panel.isVisible = false;
+            widget.Panel.width = _viewport.width;
+            widget.Panel.height = ValueWindow.RowHeight;
 
             widget.Label = UiWidgets.Label(widget.Panel, "Label", string.Empty, 0.82f, UiStyle.Text,
                 UIHorizontalAlignment.Left);
@@ -551,6 +625,7 @@ namespace CustomizeItRevisited
                 OnRowReset(captured);
             });
             _rows.Add(widget);
+            LayoutRowWidget(widget, _viewport.width);
             return widget;
         }
 
@@ -595,10 +670,10 @@ namespace CustomizeItRevisited
                         if (headerIndex >= _headers.Count)
                             CreateHeaderWidget();
                         UILabel header = _headers[headerIndex++];
-                        header.text = line.Header ?? string.Empty;
                         header.relativePosition = new Vector3(0f, y, 0f);
                         header.width = _viewport.width;
                         header.height = line.Height;
+                        header.text = line.Header ?? string.Empty;
                         header.isVisible = true;
                     }
                     else
@@ -615,42 +690,61 @@ namespace CustomizeItRevisited
             }
         }
 
+        private bool RefreshRowText(RowWidget widget, ValueRowState baseState)
+        {
+            ValueRowState state = baseState;
+            FieldEditInfo edit;
+            bool hasEdit = _edits.TryGet(_buildingName, baseState.Field, out edit);
+            if (hasEdit)
+            {
+                string refusal = edit.Status == FieldEditStatus.Refused ? edit.Reason : null;
+                state = baseState.WithDraft(edit.Text, refusal);
+            }
+            widget.Label.textColor = state.Invalid ? UiStyle.Warning : (state.Changed ? UiStyle.Edited : UiStyle.Text);
+            widget.Hint.textColor = state.Invalid ? UiStyle.Warning : UiStyle.Muted;
+            widget.Panel.color = state.Invalid ? UiStyle.Header : (state.Changed ? UiStyle.RowCurrent : UiStyle.Panel);
+            widget.Field.textColor = state.Invalid ? UiStyle.Warning : (state.Changed ? UiStyle.Edited : UiStyle.Text);
+            widget.Field.disabledTextColor = state.Invalid ? UiStyle.Warning : UiStyle.Muted;
+            bool labelShort = FitLabel(widget.Label, state.Label, widget.Label.width);
+            bool hintShort = FitLabel(widget.Hint, state.Hint, widget.Hint.width);
+            string labelFull = state.Label ?? string.Empty;
+            string hintFull = state.Hint ?? string.Empty;
+            if (labelShort && hintShort)
+                widget.Panel.tooltip = labelFull + " - " + hintFull;
+            else if (labelShort)
+                widget.Panel.tooltip = labelFull;
+            else if (hintShort)
+                widget.Panel.tooltip = hintFull;
+            else
+                widget.Panel.tooltip = string.Empty;
+            return state.Invalid;
+        }
+
         private void BindRow(RowWidget widget, ValueRowState baseState, float y, float vw, bool canEdit)
         {
             string field = baseState.Field;
-            string draft;
-            string refusal;
-            bool hasDraft = _drafts.TryGetValue(field, out draft);
-            bool hasRefusal = _refusals.TryGetValue(field, out refusal);
-            ValueRowState state = baseState;
-            if (hasDraft || hasRefusal)
-                state = baseState.WithDraft(hasDraft ? draft : baseState.CurrentText, hasRefusal ? refusal : null);
-
+            LayoutRowWidget(widget, vw);
             widget.Panel.relativePosition = new Vector3(0f, y, 0f);
-            widget.Panel.width = vw;
-            widget.Panel.height = ValueWindow.RowHeight;
-            widget.Panel.color = state.Invalid ? UiStyle.Header : (state.Changed ? UiStyle.RowCurrent : UiStyle.Panel);
-            widget.Panel.isVisible = true;
-
             widget.BoundBuilding = _buildingName;
             widget.BoundField = field;
             widget.State = baseState;
-            widget.Dirty = hasDraft && !hasRefusal && draft != null &&
-                !string.Equals(draft, baseState.CurrentText, StringComparison.Ordinal);
 
-            widget.Label.text = state.Label ?? string.Empty;
-            widget.Label.textColor = state.Invalid ? UiStyle.Warning : (state.Changed ? UiStyle.Edited : UiStyle.Text);
-            widget.Hint.text = state.Hint ?? string.Empty;
-            widget.Hint.textColor = state.Invalid ? UiStyle.Warning : UiStyle.Muted;
+            ValueRowState state = baseState;
+            FieldEditInfo edit;
+            if (_edits.TryGet(_buildingName, field, out edit))
+            {
+                string refusal = edit.Status == FieldEditStatus.Refused ? edit.Reason : null;
+                state = baseState.WithDraft(edit.Text, refusal);
+            }
+            RefreshRowText(widget, baseState);
             widget.Original.text = state.OriginalText ?? string.Empty;
             string currentText = state.CurrentText ?? string.Empty;
             if (widget.Field.text != currentText)
                 widget.Field.text = currentText;
             widget.Field.isEnabled = canEdit;
-            widget.Field.textColor = state.Invalid ? UiStyle.Warning : (state.Changed ? UiStyle.Edited : UiStyle.Text);
-            widget.Field.disabledTextColor = state.Invalid ? UiStyle.Warning : UiStyle.Muted;
             widget.Reset.isVisible = state.ResetVisible;
             widget.Reset.isEnabled = canEdit && state.ResetVisible;
+            widget.Panel.isVisible = true;
         }
 
         private RowWidget FindRowByField(UIComponent component)
@@ -666,89 +760,84 @@ namespace CustomizeItRevisited
             return null;
         }
 
-        private bool HasPending(RowWidget row)
-        {
-            if (row == null || string.IsNullOrEmpty(row.BoundField))
-                return false;
-            return row.Dirty || _drafts.ContainsKey(row.BoundField) || _refusals.ContainsKey(row.BoundField);
-        }
-
         public bool IsEditorField(UIComponent component)
         {
             return component != null && (component == _search || FindRowByField(component) != null);
         }
 
-        // Returns true when the key was consumed without closing the window (text dropped).
-        public bool HandleEscape(UIComponent active)
+        public bool HasTextToDrop(UIComponent active)
         {
-            if (_disposed || !isVisible)
+            if (_disposed || !isVisible || active == null)
+                return false;
+            if (active == _search)
+                return !string.IsNullOrEmpty(_search.text);
+            RowWidget row = FindRowByField(active);
+            if (row == null || string.IsNullOrEmpty(row.BoundField))
+                return false;
+            return _edits.CanDrop(row.BoundBuilding, row.BoundField);
+        }
+
+        public bool DropText(UIComponent active)
+        {
+            if (_disposed || !isVisible || active == null)
                 return false;
             if (active == _search)
             {
-                if (!string.IsNullOrEmpty(_search.text))
+                if (string.IsNullOrEmpty(_search.text))
+                    return false;
+                _binding = true;
+                try
                 {
-                    _binding = true;
-                    try
-                    {
-                        _search.text = string.Empty;
-                    }
-                    finally
-                    {
-                        _binding = false;
-                    }
-                    _query = string.Empty;
-                    if (_placeholder != null)
-                        _placeholder.isVisible = true;
-                    _scroll = 0f;
-                    ReloadList();
-                    return true;
+                    _search.text = string.Empty;
                 }
-                return false;
-            }
-            RowWidget row = FindRowByField(active);
-            if (row != null && HasPending(row))
-            {
-                DropPending(row);
+                finally
+                {
+                    _binding = false;
+                }
+                _query = string.Empty;
+                if (_placeholder != null)
+                    _placeholder.isVisible = true;
+                _scroll = 0f;
+                ReloadList();
                 return true;
             }
-            return false;
-        }
-
-        private void DropPending(RowWidget row)
-        {
-            if (row == null)
-                return;
-            if (!string.IsNullOrEmpty(row.BoundField))
+            RowWidget row = FindRowByField(active);
+            if (row == null || string.IsNullOrEmpty(row.BoundField))
+                return false;
+            if (!_edits.Drop(row.BoundBuilding, row.BoundField))
+                return false;
+            RowWidget rowNow = row;
+            if (rowNow.State != null && rowNow.Field != null)
             {
-                _drafts.Remove(row.BoundField);
-                _refusals.Remove(row.BoundField);
+                string currentText = rowNow.State.CurrentText ?? string.Empty;
+                _binding = true;
+                try
+                {
+                    if (rowNow.Field.text != currentText)
+                        rowNow.Field.text = currentText;
+                }
+                finally
+                {
+                    _binding = false;
+                }
+                RefreshRowText(rowNow, rowNow.State);
             }
-            row.Dirty = false;
-            ReloadList();
+            return true;
         }
 
         private void OnRowText(RowWidget row, string value)
         {
             if (row == null || string.IsNullOrEmpty(row.BoundField))
                 return;
-            row.Dirty = true;
-            _drafts[row.BoundField] = value ?? string.Empty;
-            if (_refusals.Remove(row.BoundField) && row.Hint != null && row.State != null)
-            {
-                row.Hint.text = row.State.BaseHint ?? string.Empty;
-                row.Hint.textColor = UiStyle.Muted;
-            }
+            _edits.Set(row.BoundBuilding, row.BoundField, value ?? string.Empty);
+            RefreshRowText(row, row.State);
         }
 
         private void OnRowSubmit(RowWidget row, string value)
         {
             if (row == null || string.IsNullOrEmpty(row.BoundField))
                 return;
-            if (!row.Dirty)
-                return;
-            row.Dirty = false;
-            _drafts[row.BoundField] = value ?? string.Empty;
-            Commit(row.BoundBuilding, row.BoundField, value ?? string.Empty);
+            CommitPair(row.BoundBuilding, row.BoundField);
         }
 
         private void OnRowReset(RowWidget row)
@@ -757,9 +846,7 @@ namespace CustomizeItRevisited
                 return;
             string building = row.BoundBuilding;
             string field = row.BoundField;
-            _drafts.Remove(field);
-            _refusals.Remove(field);
-            row.Dirty = false;
+            _edits.Drop(building, field);
             GameApi.ResetValue(building, field, delegate(bool applied)
             {
                 UiWidgets.Run("reset value result", delegate
@@ -767,64 +854,83 @@ namespace CustomizeItRevisited
                     if (_disposed)
                         return;
                     if (string.Equals(_buildingName, building, StringComparison.Ordinal))
-                        RefreshFromGame(false);
+                        RefreshFromGame();
                 });
             });
         }
 
-        private void Commit(string building, string field, string text)
+        private void CommitPair(string building, string field)
         {
-            if (string.IsNullOrEmpty(building) || string.IsNullOrEmpty(field))
+            PendingEditToken token = _edits.BeginCommit(building, field);
+            if (token != null)
+                CommitToken(token);
+        }
+
+        private void CommitToken(PendingEditToken token)
+        {
+            if (token == null || string.IsNullOrEmpty(token.Building) || string.IsNullOrEmpty(token.Field))
                 return;
-            GameApi.SetValue(building, field, text, delegate(SetResult result)
+            GameApi.SetValue(token.Building, token.Field, token.Text, delegate(SetResult result)
             {
                 UiWidgets.Run("commit result", delegate
                 {
-                    HandleSetResult(building, field, text, result);
+                    HandleSetResult(token, result);
                 });
             });
         }
 
-        private void HandleSetResult(string building, string field, string text, SetResult result)
+        private void HandleSetResult(PendingEditToken token, SetResult result)
         {
-            if (_disposed || result == null)
+            if (_disposed || token == null || result == null)
                 return;
             string refusal = RefusalText.For(result);
-            bool sameBuilding = string.Equals(_buildingName, building, StringComparison.Ordinal);
+            bool sameBuilding = string.Equals(_buildingName, token.Building, StringComparison.Ordinal);
             bool showHere = sameBuilding && isVisible;
             if (result.Outcome == SetOutcome.Applied)
             {
+                _edits.Applied(token.Building, token.Field, token.Version);
+                if (_ui != null)
+                    _ui.Toast(WindowMessages.ApplyHint);
                 if (showHere)
-                {
-                    _drafts.Remove(field);
-                    _refusals.Remove(field);
-                    RefreshFromGame(false);
-                }
+                    RefreshFromGame();
                 return;
             }
             if (result.Outcome == SetOutcome.Unchanged)
             {
+                _edits.Unchanged(token.Building, token.Field, token.Version);
                 if (showHere)
-                {
-                    _drafts.Remove(field);
-                    _refusals.Remove(field);
-                    RefreshFromGame(false);
-                }
+                    RefreshFromGame();
                 return;
             }
             if (!string.IsNullOrEmpty(refusal))
             {
+                bool stored = _edits.Refused(token.Building, token.Field, token.Version, refusal);
                 if (showHere)
                 {
-                    _refusals[field] = refusal;
-                    _drafts[field] = text ?? string.Empty;
-                    RefreshFromGame(false);
+                    if (stored)
+                        RefreshFromGame();
                 }
-                else if (_ui != null)
+                else if (_ui != null && stored)
                 {
                     _ui.Toast(refusal);
                 }
             }
+        }
+
+        private void FlushCurrentBuildingDrafts()
+        {
+            if (_disposed)
+                return;
+            if (GameApi.GetCityStatus() != CityStatus.Active)
+            {
+                _edits.Clear();
+                return;
+            }
+            if (string.IsNullOrEmpty(_buildingName))
+                return;
+            IList<PendingEditToken> tokens = _edits.BeginCommitBuilding(_buildingName);
+            for (int i = 0; i < tokens.Count; i++)
+                CommitToken(tokens[i]);
         }
 
         public void FlushPending()
@@ -833,25 +939,12 @@ namespace CustomizeItRevisited
                 return;
             if (GameApi.GetCityStatus() != CityStatus.Active)
             {
-                for (int i = 0; i < _rows.Count; i++)
-                {
-                    if (_rows[i] != null)
-                        _rows[i].Dirty = false;
-                }
+                _edits.Clear();
                 return;
             }
-            for (int i = 0; i < _rows.Count; i++)
-            {
-                RowWidget row = _rows[i];
-                if (row == null || !row.Dirty)
-                    continue;
-                row.Dirty = false;
-                if (string.IsNullOrEmpty(row.BoundField) || string.IsNullOrEmpty(row.BoundBuilding))
-                    continue;
-                string text = row.Field != null ? (row.Field.text ?? string.Empty) : string.Empty;
-                _drafts[row.BoundField] = text;
-                Commit(row.BoundBuilding, row.BoundField, text);
-            }
+            IList<PendingEditToken> tokens = _edits.BeginCommitAll();
+            for (int i = 0; i < tokens.Count; i++)
+                CommitToken(tokens[i]);
         }
 
         private void DoUndo()
@@ -876,7 +969,7 @@ namespace CustomizeItRevisited
         {
             if (_actions == null || !_actions.CanResetAll || string.IsNullOrEmpty(_buildingName))
                 return;
-            FlushPending();
+            FlushCurrentBuildingDrafts();
             string building = _buildingName;
             GameApi.ResetBuilding(building, delegate(bool applied)
             {
@@ -896,7 +989,7 @@ namespace CustomizeItRevisited
         {
             if (_actions == null || !_actions.CanCopy || string.IsNullOrEmpty(_buildingName))
                 return;
-            FlushPending();
+            FlushCurrentBuildingDrafts();
             CopiedValues copied = GameApi.CopyValues(_buildingName);
             if (_ui != null)
                 _ui.SetClipboard(copied);
@@ -912,7 +1005,7 @@ namespace CustomizeItRevisited
             CopiedValues copied = _ui.Clipboard;
             if (copied == null || copied.Count == 0)
                 return;
-            FlushPending();
+            FlushCurrentBuildingDrafts();
             GameApi.PasteValues(_buildingName, copied, delegate(PasteResult result)
             {
                 UiWidgets.Run("paste result", delegate

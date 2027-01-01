@@ -15,6 +15,7 @@ namespace CustomizeItRevisited
         private readonly UiBindings _bind = new UiBindings();
         private readonly List<UiSelect> _selects = new List<UiSelect>();
         private EventHandler<ValuesChangedEventArgs> _valuesHandler;
+        private EventHandler _cityLoadedHandler;
         private EditorWindow _editor;
         private ManageWindow _manage;
         private InfoPanelButtons _panelButtons;
@@ -110,7 +111,7 @@ namespace CustomizeItRevisited
             _toastLabel.relativePosition = new Vector3(8f, 0f, 0f);
             _toastLabel.height = 32f;
 
-            _panelButtons = new InfoPanelButtons(this, view);
+            _panelButtons = new InfoPanelButtons(this);
             _panelButtons.InspectPanels();
 
             _valuesHandler = delegate(object sender, ValuesChangedEventArgs args)
@@ -122,6 +123,16 @@ namespace CustomizeItRevisited
                 });
             };
             GameApi.ValuesChanged += _valuesHandler;
+
+            _cityLoadedHandler = delegate(object sender, EventArgs args)
+            {
+                UiWidgets.Run("city loaded", delegate
+                {
+                    if (!_disposed && ListLoadRules.ShouldLoadBuildings(true, false))
+                        RefreshAll(null);
+                });
+            };
+            GameApi.CityLoaded += _cityLoadedHandler;
 
             _bind.Key(this, "root key", delegate(UIComponent c, UIKeyEventParameter p)
             {
@@ -139,9 +150,9 @@ namespace CustomizeItRevisited
                 if (AnyWindowOpen())
                 {
                     UIComponent active = UIView.activeComponent;
-                    if (active == null || (active != this && IsInsideHiddenWindow(active)))
+                    if (FocusRules.ShouldRefocusRoot(true, ClassifyFocus(active)))
                         UIView.SetFocus(this);
-                    EnsureOnScreen();
+                    EnsureLayout();
                 }
                 if (_panelButtons != null)
                     _panelButtons.Tick();
@@ -179,6 +190,11 @@ namespace CustomizeItRevisited
                 {
                     GameApi.ValuesChanged -= _valuesHandler;
                     _valuesHandler = null;
+                }
+                if (_cityLoadedHandler != null)
+                {
+                    GameApi.CityLoaded -= _cityLoadedHandler;
+                    _cityLoadedHandler = null;
                 }
                 _bind.DetachAll();
                 if (_panelButtons != null)
@@ -255,17 +271,57 @@ namespace CustomizeItRevisited
             return (_editor != null && _editor.IsOpen) || (_manage != null && _manage.IsOpen);
         }
 
-        private bool IsInsideHiddenWindow(UIComponent component)
+        private bool IsInsideRoot(UIComponent component)
         {
             UIComponent current = component;
             while (current != null)
             {
-                if (current == _editor)
-                    return _editor == null || !_editor.IsOpen;
-                if (current == _manage)
-                    return _manage == null || !_manage.IsOpen;
                 if (current == this)
-                    break;
+                    return true;
+                current = current.parent;
+            }
+            return false;
+        }
+
+        private FocusOwner ClassifyFocus(UIComponent active)
+        {
+            if (UIView.HasModalInput())
+                return FocusOwner.GameModal;
+            if (active == null)
+                return FocusOwner.None;
+            if (active == this)
+                return FocusOwner.OurOpenWindow;
+            if (IsInsideRoot(active))
+            {
+                UIComponent current = active;
+                while (current != null && current != this)
+                {
+                    if (current == _editor)
+                        return _editor != null && _editor.IsOpen ? FocusOwner.OurOpenWindow : FocusOwner.OurHiddenWindow;
+                    if (current == _manage)
+                        return _manage != null && _manage.IsOpen ? FocusOwner.OurOpenWindow : FocusOwner.OurHiddenWindow;
+                    current = current.parent;
+                }
+                return FocusOwner.OurOpenWindow;
+            }
+            if (active is UITextField)
+                return FocusOwner.GameTextField;
+            if (IsGameDropDownPopup(active))
+                return FocusOwner.GameDropDown;
+            return FocusOwner.GameControl;
+        }
+
+        private static bool IsGameDropDownPopup(UIComponent active)
+        {
+            UIComponent current = active;
+            while (current != null)
+            {
+                if (current is UIListBox)
+                    return true;
+                string componentName = current.name ?? string.Empty;
+                if (componentName.EndsWith(" - Dropdown List", StringComparison.Ordinal) ||
+                    componentName.EndsWith(" - CheckboxDropdown List", StringComparison.Ordinal))
+                    return true;
                 current = current.parent;
             }
             return false;
@@ -273,43 +329,40 @@ namespace CustomizeItRevisited
 
         private void EnsureLayout()
         {
-            if (_layoutApplied && _view != null)
-                return;
             if (_view == null)
                 return;
+            Vector2 screen = _view.GetScreenResolution();
+            if (_layoutApplied && screen == _lastScreen)
+                return;
             _layoutApplied = true;
-            _lastScreen = _view.GetScreenResolution();
-            WindowLayoutResult layout = WindowLayout.Compute(_lastScreen.x, _lastScreen.y);
+            _lastScreen = screen;
+            WindowLayoutResult layout = WindowLayout.Compute(screen.x, screen.y);
             if (_editor != null)
                 _editor.ApplyLayout(layout.Editor);
             if (_manage != null)
                 _manage.ApplyLayout(layout.Manage);
         }
 
-        private void EnsureOnScreen()
+        public UIPanel CreateOverlayPanel()
         {
-            if (_view == null)
-                return;
-            Vector2 screen = _view.GetScreenResolution();
-            if (screen != _lastScreen)
-            {
-                _lastScreen = screen;
-                ClampWindow(_editor, screen);
-                ClampWindow(_manage, screen);
-            }
+            UIPanel overlay = AddUIComponent(typeof(UIPanel)) as UIPanel;
+            if (overlay == null)
+                return null;
+            overlay.name = "PanelButtonOverlay";
+            overlay.isInteractive = false;
+            overlay.canFocus = false;
+            overlay.autoLayout = false;
+            overlay.clipChildren = false;
+            overlay.backgroundSprite = string.Empty;
+            overlay.isVisible = false;
+            overlay.SendToBack();
+            return overlay;
         }
 
-        private static void ClampWindow(UIPanel window, Vector2 screen)
+        public void BringRootToFront()
         {
-            if (window == null || !window.isVisible)
-                return;
-            float maxX = Mathf.Max(0f, screen.x - window.width);
-            float maxY = Mathf.Max(0f, screen.y - window.height);
-            Vector3 position = window.relativePosition;
-            float x = Mathf.Clamp(position.x, 0f, maxX);
-            float y = Mathf.Clamp(position.y, 0f, maxY);
-            if (x != position.x || y != position.y)
-                window.relativePosition = new Vector3(x, y, 0f);
+            if (!_disposed)
+                BringToFront();
         }
 
         public void FocusRoot()
@@ -355,7 +408,7 @@ namespace CustomizeItRevisited
             {
                 bool affectsEditor = affectedBuildings == null || ContainsBuilding(affectedBuildings, _editor.BuildingName);
                 if (_editor.IsOpen && affectsEditor)
-                    _editor.RefreshFromGame(true);
+                    _editor.RefreshFromGame();
                 else
                     _editor.UpdateActions();
             }
@@ -380,6 +433,7 @@ namespace CustomizeItRevisited
             if (_disposed || string.IsNullOrEmpty(buildingName) || _editor == null)
                 return;
             EnsureLayout();
+            BringToFront();
             bool editorWasOpen = _editor.IsOpen;
             if (_manage != null)
                 _manage.SetCurrentBuilding(buildingName);
@@ -401,6 +455,7 @@ namespace CustomizeItRevisited
             if (_disposed || string.IsNullOrEmpty(buildingName) || _editor == null)
                 return;
             EnsureLayout();
+            BringToFront();
             _editor.OpenBuilding(buildingName, title);
             _editor.ShowWindow();
             if (_manage != null)
@@ -437,21 +492,43 @@ namespace CustomizeItRevisited
             if (!AnyWindowOpen())
                 return;
             UIComponent active = UIView.activeComponent;
-            if (_editor != null && _editor.IsOpen)
+            EscapeFocus focus = EscapeFocus.OurControl;
+            if (UIView.HasModalInput())
             {
-                if (_editor.HandleEscape(active))
-                {
+                focus = EscapeFocus.GameModal;
+            }
+            else if (active != null && active != this && !IsInsideRoot(active))
+            {
+                if (active is UITextField)
+                    focus = EscapeFocus.GameTextField;
+                else if (IsGameDropDownPopup(active))
+                    focus = EscapeFocus.GameDropDown;
+            }
+            else if (_editor != null && _editor.IsEditorField(active))
+            {
+                focus = EscapeFocus.OurTextField;
+            }
+            bool hasText = focus == EscapeFocus.OurTextField && _editor != null && _editor.HasTextToDrop(active);
+            EscapeAction action = EscapeRules.Decide(_editor != null && _editor.IsOpen,
+                _manage != null && _manage.IsOpen, hasText, focus);
+            if (action == EscapeAction.DropText)
+            {
+                if (_editor != null && _editor.DropText(active))
                     p.Use();
-                    return;
-                }
-                _editor.Close();
+                return;
+            }
+            if (action == EscapeAction.CloseEditor)
+            {
+                if (_editor != null)
+                    _editor.Close();
                 p.Use();
                 FocusRoot();
                 return;
             }
-            if (_manage != null && _manage.IsOpen)
+            if (action == EscapeAction.CloseManage)
             {
-                _manage.Close();
+                if (_manage != null)
+                    _manage.Close();
                 p.Use();
                 FocusRoot();
             }

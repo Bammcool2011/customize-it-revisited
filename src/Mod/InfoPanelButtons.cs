@@ -29,14 +29,13 @@ namespace CustomizeItRevisited
         }
 
         private readonly CityUi _ui;
-        private readonly UIView _view;
+        private readonly UiBindings _bind = new UiBindings();
         private readonly List<Entry> _entries = new List<Entry>();
         private bool _disposed;
 
-        public InfoPanelButtons(CityUi ui, UIView view)
+        public InfoPanelButtons(CityUi ui)
         {
             _ui = ui;
-            _view = view;
             IList<PanelPlacement> placements = PanelPlacements.All;
             foreach (PanelPlacement placement in placements)
             {
@@ -86,6 +85,28 @@ namespace CustomizeItRevisited
             entry.PanelRoot = panel.component != null ? panel.component : root;
             entry.Panel = panel;
             entry.IdField = field;
+            Entry captured = entry;
+            _bind.Position(entry.PanelRoot, "panel position", delegate(UIComponent c, Vector2 value)
+            {
+                SyncPosition(captured);
+            });
+            _bind.Size(entry.PanelRoot, "panel size", delegate(UIComponent c, Vector2 value)
+            {
+                SyncPosition(captured);
+            });
+            _bind.Visibility(entry.PanelRoot, "panel visibility", delegate(UIComponent c, bool value)
+            {
+                if (_disposed || captured.PanelRoot == null)
+                    return;
+                if (!value)
+                {
+                    Hide(captured);
+                    return;
+                }
+                if (captured.Button != null && captured.Button.isVisible)
+                    SyncPosition(captured);
+                _ui.BringRootToFront();
+            });
         }
 
         public void Tick()
@@ -114,7 +135,10 @@ namespace CustomizeItRevisited
         private void TickEntry(Entry entry, CityStatus status)
         {
             if (entry.PanelRoot == null)
+            {
+                Hide(entry);
                 return;
+            }
             if (!entry.PanelRoot.isVisible)
             {
                 Hide(entry);
@@ -173,15 +197,12 @@ namespace CustomizeItRevisited
             UIPanel overlay = null;
             if (panelRoot is UIPanel && ((UIPanel)panelRoot).autoLayout)
             {
-                overlay = _view.AddUIComponent(typeof(UIPanel)) as UIPanel;
-                overlay.name = placement.ButtonName + "Overlay";
-                overlay.isInteractive = false;
-                overlay.canFocus = false;
-                overlay.autoLayout = false;
-                overlay.clipChildren = false;
-                overlay.backgroundSprite = string.Empty;
-                overlay.isVisible = false;
-                host = overlay;
+                overlay = _ui.CreateOverlayPanel();
+                if (overlay != null)
+                {
+                    overlay.name = placement.ButtonName + "Overlay";
+                    host = overlay;
+                }
             }
             UIButton button = UiWidgets.Button(host, placement.ButtonName, placement.ButtonText, true, 108f, 30f);
             button.tooltip = placement.ButtonText;
@@ -213,10 +234,9 @@ namespace CustomizeItRevisited
                 entry.Button.isVisible = show;
             if (show && !entry.WasShown)
             {
-                if (entry.Overlay != null)
-                    entry.Overlay.BringToFront();
-                else if (entry.Button != null)
+                if (entry.Button != null)
                     entry.Button.BringToFront();
+                _ui.BringRootToFront();
             }
             entry.WasShown = show;
         }
@@ -228,6 +248,13 @@ namespace CustomizeItRevisited
 
         private void SyncPosition(Entry entry)
         {
+            if (_disposed || entry == null || entry.Skipped)
+                return;
+            if (entry.PanelRoot == null)
+            {
+                Hide(entry);
+                return;
+            }
             UIButton button = entry.Button;
             if (button == null)
                 return;
@@ -257,6 +284,7 @@ namespace CustomizeItRevisited
             if (_disposed)
                 return;
             _disposed = true;
+            _bind.DetachAll();
             for (int i = 0; i < _entries.Count; i++)
             {
                 Entry entry = _entries[i];

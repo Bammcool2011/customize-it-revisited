@@ -67,6 +67,9 @@ namespace CustomizeItRevisited
 
         public static event EventHandler<ValuesChangedEventArgs> ValuesChanged;
 
+        // Main thread. Raised once each time a city finishes loading, read-only included.
+        public static event EventHandler CityLoaded;
+
         // Main thread.
         public static CityStatus GetCityStatus()
         {
@@ -272,6 +275,24 @@ namespace CustomizeItRevisited
             {
                 return false;
             }, callback);
+        }
+
+        internal static void RaiseCityLoaded()
+        {
+            EventHandler handler = CityLoaded;
+            if (handler == null)
+                return;
+            foreach (Delegate subscriber in handler.GetInvocationList())
+            {
+                try
+                {
+                    ((EventHandler)subscriber)(null, EventArgs.Empty);
+                }
+                catch (Exception ex)
+                {
+                    ModHost.Log("A CityLoaded subscriber failed: " + ex.Message);
+                }
+            }
         }
 
         internal static void RaiseValuesChangedForLoad()

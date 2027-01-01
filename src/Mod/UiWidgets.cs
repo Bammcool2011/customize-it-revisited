@@ -10,20 +10,17 @@ namespace CustomizeItRevisited
         public static readonly Color32 Panel = C(43, 59, 71);
         public static readonly Color32 Header = C(34, 48, 58);
         public static readonly Color32 Input = C(22, 34, 43);
-        public static readonly Color32 Line = C(69, 89, 103);
         public static readonly Color32 Text = C(238, 244, 247);
         public static readonly Color32 Muted = C(174, 191, 202);
         public static readonly Color32 Blue = C(92, 196, 242);
         public static readonly Color32 Edited = C(255, 207, 92);
         public static readonly Color32 Warning = C(255, 157, 122);
-        public static readonly Color32 Green = C(155, 212, 106);
         public static readonly Color32 Button = C(61, 82, 97);
         public static readonly Color32 ButtonHover = C(74, 99, 116);
         public static readonly Color32 ButtonPressed = C(48, 66, 79);
         public static readonly Color32 Primary = C(35, 118, 157);
         public static readonly Color32 PrimaryHover = C(43, 135, 178);
         public static readonly Color32 PrimaryPressed = C(29, 99, 133);
-        public static readonly Color32 RowHover = C(51, 71, 84);
         public static readonly Color32 RowCurrent = C(52, 73, 87);
 
         private static Color32 C(int r, int g, int b)
@@ -42,13 +39,6 @@ namespace CustomizeItRevisited
             MouseEventHandler wrapped = UiWidgets.Mouse(where, handler);
             component.eventClick += wrapped;
             _unhooks.Add(delegate { if (component != null) component.eventClick -= wrapped; });
-        }
-
-        public void MouseDown(UIComponent component, string where, MouseEventHandler handler)
-        {
-            MouseEventHandler wrapped = UiWidgets.Mouse(where, handler);
-            component.eventMouseDown += wrapped;
-            _unhooks.Add(delegate { if (component != null) component.eventMouseDown -= wrapped; });
         }
 
         public void Wheel(UIComponent component, string where, MouseEventHandler handler)
@@ -77,6 +67,27 @@ namespace CustomizeItRevisited
             PropertyChangedEventHandler<bool> wrapped = UiWidgets.Check(where, handler);
             box.eventCheckChanged += wrapped;
             _unhooks.Add(delegate { if (box != null) box.eventCheckChanged -= wrapped; });
+        }
+
+        public void Position(UIComponent component, string where, PropertyChangedEventHandler<Vector2> handler)
+        {
+            PropertyChangedEventHandler<Vector2> wrapped = UiWidgets.Position(where, handler);
+            component.eventPositionChanged += wrapped;
+            _unhooks.Add(delegate { if (component != null) component.eventPositionChanged -= wrapped; });
+        }
+
+        public void Size(UIComponent component, string where, PropertyChangedEventHandler<Vector2> handler)
+        {
+            PropertyChangedEventHandler<Vector2> wrapped = UiWidgets.Position(where, handler);
+            component.eventSizeChanged += wrapped;
+            _unhooks.Add(delegate { if (component != null) component.eventSizeChanged -= wrapped; });
+        }
+
+        public void Visibility(UIComponent component, string where, PropertyChangedEventHandler<bool> handler)
+        {
+            PropertyChangedEventHandler<bool> wrapped = UiWidgets.Check(where, handler);
+            component.eventVisibilityChanged += wrapped;
+            _unhooks.Add(delegate { if (component != null) component.eventVisibilityChanged -= wrapped; });
         }
 
         public void Key(UIComponent component, string where, KeyPressHandler handler)
@@ -143,6 +154,23 @@ namespace CustomizeItRevisited
                 {
                     if (handler != null)
                         handler(c, p);
+                }
+                catch (Exception ex)
+                {
+                    ModHost.Log("UI " + where + ": " + ex.Message);
+                }
+            };
+        }
+
+        public static PropertyChangedEventHandler<Vector2> Position(string where,
+            PropertyChangedEventHandler<Vector2> handler)
+        {
+            return delegate(UIComponent c, Vector2 value)
+            {
+                try
+                {
+                    if (handler != null)
+                        handler(c, value);
                 }
                 catch (Exception ex)
                 {
@@ -254,6 +282,13 @@ namespace CustomizeItRevisited
             UITextField field = parent.AddUIComponent<UITextField>();
             field.name = name;
             field.atlas = view == null ? null : view.defaultAtlas;
+            field.builtinKeyNavigation = true;
+            field.isInteractive = true;
+            field.readOnly = false;
+            field.selectionSprite = "EmptySprite";
+            field.selectionBackgroundColor = new Color32(0, 172, 234, 255);
+            if (view != null && view.defaultFont != null)
+                field.font = view.defaultFont;
             string normal = Sprite(view, "TextFieldPanel", "TextFieldPanelHovered");
             field.normalBgSprite = normal;
             field.hoveredBgSprite = Sprite(view, "TextFieldPanelHovered", normal);
@@ -270,7 +305,6 @@ namespace CustomizeItRevisited
             field.maxLength = 64;
             field.submitOnFocusLost = true;
             field.selectOnFocus = true;
-            field.readOnly = false;
             return field;
         }
 
@@ -297,6 +331,7 @@ namespace CustomizeItRevisited
             checkedSprite.size = new Vector2(16f, 16f);
             checkedSprite.relativePosition = Vector3.zero;
             checkedSprite.isInteractive = false;
+            checkedSprite.isVisible = false;
             box.checkedBoxObject = checkedSprite;
 
             if (text != null)
@@ -322,8 +357,6 @@ namespace CustomizeItRevisited
         private IList<string> _options = new List<string>();
         private Action<int> _changed;
         private int _selectedIndex;
-
-        public int SelectedIndex { get { return _selectedIndex; } }
 
         public static UiSelect Create(CityUi owner, UIComponent parent, string name, float x, float y, float width,
             float height, IList<string> options, int selectedIndex, Action<int> changed)
@@ -493,12 +526,6 @@ namespace CustomizeItRevisited
             }
             _optionButtons.Clear();
             _optionHandlers.Clear();
-        }
-
-        public void ClosePopupNow()
-        {
-            if (_popup != null)
-                _popup.isVisible = false;
         }
 
         public bool ContainsComponent(UIComponent component)

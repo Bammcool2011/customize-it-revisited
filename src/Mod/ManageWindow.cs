@@ -32,6 +32,7 @@ namespace CustomizeItRevisited
         private string _categoryFilter = BuildingList.AllCategories;
         private bool _changedOnly;
         private string _currentName = string.Empty;
+        private string _statusFull = string.Empty;
         private bool _binding;
         private bool _disposed;
         private bool _statusShown;
@@ -131,6 +132,8 @@ namespace CustomizeItRevisited
 
             _statusLabel = UiWidgets.Label(this, "Status", string.Empty, 0.75f, UiStyle.Warning,
                 UIHorizontalAlignment.Left);
+            _statusLabel.isInteractive = true;
+            _statusLabel.canFocus = false;
             _statusLabel.isVisible = false;
 
             _viewport = AddUIComponent<UIPanel>();
@@ -177,7 +180,7 @@ namespace CustomizeItRevisited
             var categoryLabels = new List<string>();
             IList<ValueCategory> categories = ManageChoices.ValueCategories();
             foreach (ValueCategory category in categories)
-                categoryLabels.Add(ManageChoices.CategoryLabel(category));
+                categoryLabels.Add(ValueText.CategoryTitle(category));
             _multiplyCategory = UiSelect.Create(_ui, _footer, "ValuesToChange", 96f, 9f, 116f, 28f, categoryLabels, 0,
                 delegate(int index)
                 {
@@ -206,8 +209,6 @@ namespace CustomizeItRevisited
                 p.Use();
                 ApplyMultiply();
             });
-
-            LoadBuildings();
         }
 
         public void ApplyLayout(WindowBounds bounds)
@@ -218,6 +219,7 @@ namespace CustomizeItRevisited
             width = bounds.Width;
             height = bounds.Height;
             LayoutChrome();
+            FitStatus();
             LayoutPools();
             if (_result != null)
                 Rebind();
@@ -242,16 +244,9 @@ namespace CustomizeItRevisited
             _title.height = 40f;
             _close.relativePosition = new Vector3(closeX, 7f, 0f);
 
-            float catW = _categorySelect != null ? _categorySelect.width : 160f;
-            if (catW <= 0f)
-                catW = 160f;
-            catW = Mathf.Min(170f, Mathf.Max(96f, w * 0.36f));
+            float catW = Mathf.Min(170f, Mathf.Max(96f, w * 0.36f));
             _categorySelect.relativePosition = new Vector3(12f, 50f, 0f);
             _categorySelect.Resize(catW, 28f);
-            if (_categorySelect.transform.childCount > 0)
-            {
-                // UiSelect sizes its own button and popup relative to the host.
-            }
             _changedCheck.relativePosition = new Vector3(12f + catW + 10f, 52f, 0f);
             _changedCheck.width = Mathf.Max(90f, w - (12f + catW + 10f) - 12f);
             _changedCheck.height = 24f;
@@ -292,6 +287,33 @@ namespace CustomizeItRevisited
             _apply.relativePosition = new Vector3(applyX, 8f, 0f);
             _apply.width = applyW;
             _apply.height = 30f;
+            FitStatus();
+        }
+
+        private static int MaxChars(float width, float scale)
+        {
+            float charWidth = Mathf.Max(4f, 10f * scale);
+            int count = (int)Mathf.Floor(width / charWidth);
+            return count < 1 ? 1 : count;
+        }
+
+        private static bool FitLabel(UILabel label, string text, float width)
+        {
+            if (label == null)
+                return false;
+            string full = text ?? string.Empty;
+            string shown = TextFit.Shorten(full, MaxChars(width, label.textScale));
+            if (label.text != shown)
+                label.text = shown;
+            bool shortened = !string.Equals(shown, full, StringComparison.Ordinal);
+            label.tooltip = shortened ? full : string.Empty;
+            return shortened;
+        }
+
+        private void FitStatus()
+        {
+            if (_statusLabel != null)
+                FitLabel(_statusLabel, _statusFull, _statusLabel.width);
         }
 
         private void LayoutPools()
@@ -299,30 +321,36 @@ namespace CustomizeItRevisited
             if (_viewport == null)
                 return;
             float vw = _viewport.width;
+            foreach (RowWidget row in _rows)
+            {
+                if (row != null)
+                    LayoutRowWidget(row, vw);
+            }
+        }
+
+        private void LayoutRowWidget(RowWidget row, float vw)
+        {
+            if (row == null || row.Panel == null)
+                return;
             float checkX = 8f;
             float textX = 34f;
             float statusW = Mathf.Min(104f, Mathf.Max(60f, vw * 0.24f));
             float statusX = vw - statusW - 8f;
             float textW = Mathf.Max(40f, statusX - textX - 6f);
-            foreach (RowWidget row in _rows)
-            {
-                if (row == null || row.Panel == null)
-                    continue;
-                row.Panel.width = vw;
-                row.Panel.height = RowHeight;
-                row.Check.relativePosition = new Vector3(checkX, 10f, 0f);
-                row.Check.width = 20f;
-                row.Check.height = 24f;
-                row.Title.relativePosition = new Vector3(textX, 2f, 0f);
-                row.Title.width = textW;
-                row.Title.height = 22f;
-                row.Category.relativePosition = new Vector3(textX, 22f, 0f);
-                row.Category.width = textW;
-                row.Category.height = 18f;
-                row.Status.relativePosition = new Vector3(statusX, 0f, 0f);
-                row.Status.width = statusW;
-                row.Status.height = RowHeight;
-            }
+            row.Panel.width = vw;
+            row.Panel.height = RowHeight;
+            row.Check.relativePosition = new Vector3(checkX, 10f, 0f);
+            row.Check.width = 20f;
+            row.Check.height = 24f;
+            row.Title.relativePosition = new Vector3(textX, 2f, 0f);
+            row.Title.width = textW;
+            row.Title.height = 22f;
+            row.Category.relativePosition = new Vector3(textX, 22f, 0f);
+            row.Category.width = textW;
+            row.Category.height = 18f;
+            row.Status.relativePosition = new Vector3(statusX, 0f, 0f);
+            row.Status.width = statusW;
+            row.Status.height = RowHeight;
         }
 
         public void LoadBuildings()
@@ -438,14 +466,13 @@ namespace CustomizeItRevisited
             string statusText = WindowMessages.Status(status);
             bool wasStatus = _statusShown;
             bool showStatus = !string.IsNullOrEmpty(statusText);
+            _statusFull = statusText ?? string.Empty;
             if (_statusLabel != null)
-            {
-                _statusLabel.text = statusText ?? string.Empty;
                 _statusLabel.isVisible = showStatus;
-            }
             _statusShown = showStatus;
             if (wasStatus != _statusShown)
                 LayoutChrome();
+            FitStatus();
 
             if (_selectedLabel != null)
                 _selectedLabel.text = _result.SelectedCount + " selected";
@@ -470,12 +497,11 @@ namespace CustomizeItRevisited
             widget.Panel.clipChildren = false;
             widget.Panel.backgroundSprite = "MenuPanel";
             widget.Panel.color = UiStyle.Panel;
+            widget.Panel.isVisible = false;
+            widget.Panel.width = _viewport.width;
+            widget.Panel.height = RowHeight;
 
             widget.Check = UiWidgets.CheckBox(_view, widget.Panel, "Select", null);
-            widget.Check.relativePosition = new Vector3(8f, 10f, 0f);
-            widget.Check.width = 20f;
-            widget.Check.height = 24f;
-
             widget.Title = UiWidgets.Label(widget.Panel, "Title", string.Empty, 0.82f, UiStyle.Text,
                 UIHorizontalAlignment.Left);
             widget.Category = UiWidgets.Label(widget.Panel, "Category", string.Empty, 0.66f, UiStyle.Muted,
@@ -499,6 +525,7 @@ namespace CustomizeItRevisited
                 Rebuild(true);
             });
             _rows.Add(widget);
+            LayoutRowWidget(widget, _viewport.width);
             return widget;
         }
 
@@ -538,11 +565,9 @@ namespace CustomizeItRevisited
 
         private void BindRow(RowWidget widget, BuildingListItemState item, int index, float vw)
         {
+            LayoutRowWidget(widget, vw);
             widget.Panel.relativePosition = new Vector3(0f, index * RowHeight - _scroll, 0f);
-            widget.Panel.width = vw;
-            widget.Panel.height = RowHeight;
             widget.Panel.color = item.Current ? UiStyle.RowCurrent : UiStyle.Panel;
-            widget.Panel.isVisible = true;
 
             widget.BoundName = item.Row.Name;
             widget.BoundTitle = item.Row.Title;
@@ -551,16 +576,30 @@ namespace CustomizeItRevisited
             widget.Check.tooltip = item.CheckboxLabel;
             widget.Check.isChecked = item.Selected;
 
-            widget.Title.text = item.Row.Title ?? string.Empty;
-            widget.Category.text = item.Row.CategoryLabel ?? string.Empty;
-            widget.Status.text = item.StatusText ?? string.Empty;
+            bool titleShort = FitLabel(widget.Title, item.Row.Title, widget.Title.width);
+            bool categoryShort = FitLabel(widget.Category, item.Row.CategoryLabel, widget.Category.width);
+            FitLabel(widget.Status, item.StatusText, widget.Status.width);
+            string titleFull = item.Row.Title ?? string.Empty;
+            string categoryFull = item.Row.CategoryLabel ?? string.Empty;
+            if (titleShort && categoryShort)
+                widget.Panel.tooltip = titleFull + " - " + categoryFull;
+            else if (titleShort)
+                widget.Panel.tooltip = titleFull;
+            else if (categoryShort)
+                widget.Panel.tooltip = categoryFull;
+            else
+                widget.Panel.tooltip = string.Empty;
+            widget.Title.textColor = UiStyle.Text;
             widget.Status.textColor = item.Changed ? UiStyle.Edited : UiStyle.Muted;
+            widget.Panel.isVisible = true;
         }
 
         public void ShowWindow()
         {
             if (_disposed)
                 return;
+            if (ListLoadRules.ShouldLoadBuildings(false, true))
+                RefreshFromGame();
             isVisible = true;
             BringToFront();
         }
