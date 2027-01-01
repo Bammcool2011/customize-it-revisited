@@ -642,19 +642,11 @@ namespace CustomizeItRevisited
                 _empty.text = _list.HasLines ? string.Empty : (_list.EmptyMessage ?? string.Empty);
                 _empty.isVisible = !_list.HasLines;
 
-                for (int i = 0; i < _headers.Count; i++)
-                {
-                    if (_headers[i] != null)
-                        _headers[i].isVisible = false;
-                }
-                for (int i = 0; i < _rows.Count; i++)
-                {
-                    RowWidget row = _rows[i];
-                    if (row != null && row.Panel != null)
-                        row.Panel.isVisible = false;
-                }
                 if (!_list.HasLines)
+                {
+                    HideUnused(0, 0);
                     return;
+                }
 
                 int first = _list.FirstVisibleLine(_scroll, vh);
                 int count = _list.VisibleLineCount(_scroll, vh);
@@ -683,11 +675,20 @@ namespace CustomizeItRevisited
                         BindRow(_rows[rowIndex++], line.Row, y, _viewport.width, canEdit);
                     }
                 }
+                HideUnused(headerIndex, rowIndex);
             }
             finally
             {
                 _binding = false;
             }
+        }
+
+        private void HideUnused(int usedHeaders, int usedRows)
+        {
+            for (int i = usedHeaders; i < _headers.Count; i++)
+                _headers[i].isVisible = false;
+            for (int i = usedRows; i < _rows.Count; i++)
+                _rows[i].Panel.isVisible = false;
         }
 
         private bool RefreshRowText(RowWidget widget, ValueRowState baseState)
@@ -723,6 +724,9 @@ namespace CustomizeItRevisited
         private void BindRow(RowWidget widget, ValueRowState baseState, float y, float vw, bool canEdit)
         {
             string field = baseState.Field;
+            // Hiding a row drops its focus: a row that stays on its value keeps it, one that moves to another must not.
+            if (widget.BoundField != field || widget.BoundBuilding != _buildingName)
+                widget.Panel.isVisible = false;
             LayoutRowWidget(widget, vw);
             widget.Panel.relativePosition = new Vector3(0f, y, 0f);
             widget.BoundBuilding = _buildingName;
