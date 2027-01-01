@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Reflection;
 using CustomizeItRevisited.Core;
 
@@ -36,11 +35,6 @@ namespace CustomizeItRevisited
                 _cache[aiType] = fields;
                 return fields;
             }
-        }
-
-        public bool TryGetField(Type aiType, string name, out FieldInfo field)
-        {
-            return GetFields(aiType).TryGetValue(name, out field);
         }
 
         public static bool IsSupported(Type type)
@@ -87,7 +81,7 @@ namespace CustomizeItRevisited
                 return true;
             }
             if (type == typeof(float))
-                return TryReadFloat((float)raw, out value);
+                return FieldValues.TryFromSingle((float)raw, out value);
             return false;
         }
 
@@ -133,32 +127,16 @@ namespace CustomizeItRevisited
             }
             if (type == typeof(float))
             {
-                var f = (float)value;
-                decimal roundTrip;
-                if (float.IsNaN(f) || float.IsInfinity(f) || !TryReadFloat(f, out roundTrip) ||
-                    roundTrip != value)
+                var single = (float)value;
+                if (float.IsNaN(single) || float.IsInfinity(single))
                     return false;
-                converted = f;
+                decimal roundTrip;
+                if (!FieldValues.TryFromSingle(single, out roundTrip) || roundTrip != value)
+                    return false;
+                converted = single;
                 return true;
             }
             return false;
-        }
-
-        private static bool TryReadFloat(float value, out decimal decoded)
-        {
-            decoded = 0m;
-            if (float.IsNaN(value) || float.IsInfinity(value))
-                return false;
-
-            string text = value.ToString("R", CultureInfo.InvariantCulture);
-            string shorter = value.ToString("G7", CultureInfo.InvariantCulture);
-            decimal candidate;
-            if (decimal.TryParse(shorter, NumberStyles.Float, CultureInfo.InvariantCulture,
-                    out candidate) && (float)candidate == value)
-                text = shorter;
-
-            return decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture,
-                out decoded);
         }
     }
 }

@@ -61,7 +61,8 @@ namespace CustomizeItRevisited
 
     public static class GameApi
     {
-        private delegate void MutationBody(CityChanges changes, PrefabValueStore store);
+        private delegate TResult MutationBody<TResult>(CityChanges changes, PrefabValueStore store);
+        private delegate TResult ResultMaker<TResult>();
 
         public static event EventHandler<ValuesChangedEventArgs> ValuesChanged;
 
@@ -70,6 +71,7 @@ namespace CustomizeItRevisited
         {
             PrefabValueStore store = ModHost.Store;
             GameSession session = ModHost.Session;
+            ISessionLog log = ModHost.LogSink;
             var changedCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             session.Read(delegate(CityChanges changes)
             {
@@ -84,7 +86,7 @@ namespace CustomizeItRevisited
                     continue;
                 int count;
                 changedCounts.TryGetValue(entry.Name, out count);
-                result.Add(new EditableBuildingInfo(entry.Name, entry.Title, entry.Category, count));
+                result.Add(new EditableBuildingInfo(entry.Name, entry.GetTitle(log), entry.Category, count));
             }
             result.Sort(delegate(EditableBuildingInfo left, EditableBuildingInfo right)
             {
@@ -133,59 +135,78 @@ namespace CustomizeItRevisited
             return copied;
         }
 
-        // Main thread; the change runs on the simulation thread and raises ValuesChanged on the main thread.
-        public static void SetValue(string building, string field, string text)
+        // Main thread. Callback always runs on the main thread, also when no city is active or nothing changed.
+        public static void SetValue(string building, string field, string text, Action<SetResult> callback)
         {
-            QueueMutation("set", building, delegate(CityChanges changes, PrefabValueStore store)
+            RunMutation("set", delegate(CityChanges changes, PrefabValueStore store)
             {
-                changes.Set(building, field, text, store.TryGetOriginal);
-            });
+                return changes.Set(building, field, text, store.TryGetOriginal);
+            }, delegate
+            {
+                return new SetResult(SetOutcome.NoCity, Catalog.Find(field), false);
+            }, callback);
         }
 
-        // Main thread; the change runs on the simulation thread and raises ValuesChanged on the main thread.
-        public static void ResetValue(string building, string field)
+        // Main thread. Callback always runs on the main thread, also when no city is active or nothing changed.
+        public static void ResetValue(string building, string field, Action<bool> callback)
         {
-            QueueMutation("reset", building, delegate(CityChanges changes, PrefabValueStore store)
+            RunMutation("reset", delegate(CityChanges changes, PrefabValueStore store)
             {
-                changes.ResetValue(building, field);
-            });
+                return changes.ResetValue(building, field);
+            }, delegate
+            {
+                return false;
+            }, callback);
         }
 
-        // Main thread; the change runs on the simulation thread and raises ValuesChanged on the main thread.
-        public static void ResetBuilding(string building)
+        // Main thread. Callback always runs on the main thread, also when no city is active or nothing changed.
+        public static void ResetBuilding(string building, Action<bool> callback)
         {
-            QueueMutation("reset building", building, delegate(CityChanges changes, PrefabValueStore store)
+            RunMutation("reset building", delegate(CityChanges changes, PrefabValueStore store)
             {
-                changes.ResetBuilding(building);
-            });
+                return changes.ResetBuilding(building);
+            }, delegate
+            {
+                return false;
+            }, callback);
         }
 
-        // Main thread; the change runs on the simulation thread and raises ValuesChanged on the main thread.
-        public static void PasteValues(string building, CopiedValues copied)
+        // Main thread. Callback always runs on the main thread, also when no city is active or nothing changed.
+        public static void PasteValues(string building, CopiedValues copied, Action<PasteResult> callback)
         {
-            QueueMutation("paste", building, delegate(CityChanges changes, PrefabValueStore store)
+            RunMutation("paste", delegate(CityChanges changes, PrefabValueStore store)
             {
-                changes.Paste(building, copied, store.TryGetOriginal);
-            });
+                return changes.Paste(building, copied, store.TryGetOriginal);
+            }, delegate
+            {
+                return PasteResult.Inactive(copied == null ? 0 : copied.Count);
+            }, callback);
         }
 
-        // Main thread; the change runs on the simulation thread and raises ValuesChanged on the main thread.
-        public static void MultiplyValues(IList<string> buildings, ValueCategory category, string factorText)
+        // Main thread. Callback always runs on the main thread, also when no city is active or nothing changed.
+        public static void MultiplyValues(IList<string> buildings, ValueCategory category, string factorText,
+            Action<MultiplyResult> callback)
         {
             var names = buildings == null ? new List<string>() : new List<string>(buildings);
-            QueueMutation("multiply", null, delegate(CityChanges changes, PrefabValueStore store)
+            RunMutation("multiply", delegate(CityChanges changes, PrefabValueStore store)
             {
-                changes.Multiply(names, category, factorText, store.TryGetOriginal);
-            });
+                return changes.Multiply(names, category, factorText, store.TryGetOriginal);
+            }, delegate
+            {
+                return MultiplyResult.Inactive();
+            }, callback);
         }
 
-        // Main thread; the change runs on the simulation thread and raises ValuesChanged on the main thread.
-        public static void Undo()
+        // Main thread. Callback always runs on the main thread, also when no city is active or nothing undone.
+        public static void Undo(Action<bool> callback)
         {
-            QueueMutation("undo", null, delegate(CityChanges changes, PrefabValueStore store)
+            RunMutation("undo", delegate(CityChanges changes, PrefabValueStore store)
             {
-                changes.Undo();
-            });
+                return changes.Undo();
+            }, delegate
+            {
+                return false;
+            }, callback);
         }
 
         internal static void RaiseValuesChangedForLoad()
@@ -200,27 +221,36 @@ namespace CustomizeItRevisited
                 RaiseValuesChanged(buildings);
         }
 
-        private static void QueueMutation(string label, string building, MutationBody body)
+        private static void RunMutation<TResult>(string label, MutationBody<TResult> body,
+            ResultMaker<TResult> inactiveResult, Action<TResult> callback)
         {
             GameSession session = ModHost.Session;
+            if (!session.IsActive || session.IsReadOnly)
+            {
+                Deliver(callback, inactiveResult());
+                return;
+            }
+
             PrefabValueStore store = ModHost.Store;
             long token = session.CurrentToken;
-            ModHost.QueueSimulation(delegate
+            bool queued = ModHost.QueueSimulation(delegate
             {
                 var affected = new List<string>();
+                TResult result = inactiveResult();
                 bool ran = session.RunQueued(token, delegate(CityChanges changes)
                 {
+                    result = inactiveResult();
                     var before = Snapshot(changes);
                     try
                     {
-                        body(changes, store);
+                        result = body(changes, store);
                     }
                     catch (Exception ex)
                     {
                         ModHost.Log("Skipped " + label + ": " + ex.Message);
                     }
                     var after = Snapshot(changes);
-                    ApplyDiff(store, before, after, affected);
+                    ApplyDiff(changes, store, before, after, affected);
                     try
                     {
                         store.ApplyFinished();
@@ -231,16 +261,38 @@ namespace CustomizeItRevisited
                     }
                 });
                 if (!ran)
-                    return;
+                {
+                    result = inactiveResult();
+                    affected.Clear();
+                }
                 var sortedAffected = new List<string>(affected);
                 sortedAffected.Sort(StringComparer.Ordinal);
-                ModHost.QueueMain(delegate
+                Action finish = delegate
                 {
                     ModHost.ShowPendingReport();
                     if (sortedAffected.Count > 0)
                         RaiseValuesChanged(sortedAffected);
-                });
+                    Deliver(callback, result);
+                };
+                if (!ModHost.QueueMain(finish))
+                    finish();
             });
+            if (!queued)
+                Deliver(callback, inactiveResult());
+        }
+
+        private static void Deliver<TResult>(Action<TResult> callback, TResult result)
+        {
+            if (callback == null)
+                return;
+            try
+            {
+                callback(result);
+            }
+            catch (Exception ex)
+            {
+                ModHost.Log("A GameApi callback failed: " + ex.Message);
+            }
         }
 
         private static Dictionary<string, Dictionary<string, decimal>> Snapshot(CityChanges changes)
@@ -256,7 +308,7 @@ namespace CustomizeItRevisited
             return snapshot;
         }
 
-        private static void ApplyDiff(PrefabValueStore store,
+        private static void ApplyDiff(CityChanges changes, PrefabValueStore store,
             Dictionary<string, Dictionary<string, decimal>> before,
             Dictionary<string, Dictionary<string, decimal>> after,
             List<string> affected)
@@ -292,11 +344,27 @@ namespace CustomizeItRevisited
                         continue;
                     if (!hadBefore && !hasAfter)
                         continue;
+
+                    bool applied;
+                    try
+                    {
+                        applied = hasAfter
+                            ? store.TryApply(building, field, afterValue)
+                            : store.RestoreFieldOriginal(building, field);
+                    }
+                    catch (Exception ex)
+                    {
+                        applied = false;
+                        ModHost.Log("Skipped " + building + "." + field + ": " + ex.Message);
+                    }
+                    if (!applied)
+                    {
+                        changes.RestoreFieldForRollback(building, field, hadBefore, beforeValue);
+                        ModHost.Log("Did not record " + building + "." + field +
+                            ": the game value could not be written.");
+                        continue;
+                    }
                     buildingChanged = true;
-                    if (hasAfter)
-                        store.TryApply(building, field, afterValue);
-                    else
-                        store.RestoreFieldOriginal(building, field);
                 }
                 if (buildingChanged)
                     affected.Add(building);

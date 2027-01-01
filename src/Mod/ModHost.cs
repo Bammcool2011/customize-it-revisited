@@ -222,39 +222,43 @@ namespace CustomizeItRevisited
             }
         }
 
-        internal static void QueueSimulation(Action action)
+        internal static bool QueueSimulation(Action action)
         {
             IThreading threading = GetThreading();
             if (threading == null)
             {
                 Log("Skipped simulation action: simulation thread is unavailable.");
-                return;
+                return false;
             }
             try
             {
                 threading.QueueSimulationThread(action);
+                return true;
             }
             catch (Exception ex)
             {
                 Log("Could not queue simulation action: " + ex.Message);
+                return false;
             }
         }
 
-        internal static void QueueMain(Action action)
+        internal static bool QueueMain(Action action)
         {
             IThreading threading = GetThreading();
             if (threading == null)
             {
                 Log("Skipped main thread action: main thread queue is unavailable.");
-                return;
+                return false;
             }
             try
             {
                 threading.QueueMainThread(action);
+                return true;
             }
             catch (Exception ex)
             {
                 Log("Could not queue main thread action: " + ex.Message);
+                return false;
             }
         }
 

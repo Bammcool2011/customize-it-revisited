@@ -9,79 +9,134 @@ namespace CustomizeItRevisited
 {
     internal static class StandingBuildingUnits
     {
-        private static readonly HashSet<string> WorkOnlyTypes = new HashSet<string>(StringComparer.Ordinal)
+        private static readonly object Gate = new object();
+        private static readonly Dictionary<Type, FieldInfo[]> WorkFields =
+            new Dictionary<Type, FieldInfo[]>();
+        private static readonly string[] WorkFieldNames =
         {
-            "BankOfficeAI", "CargoStationAI", "DepotAI", "DisasterResponseBuildingAI",
-            "DoomsdayVaultAI", "EarthquakeSensorAI", "FireStationAI", "FirewatchTowerAI",
-            "FishFarmAI", "FishingHarborAI", "HadronColliderAI", "HeatingPlantAI",
-            "HelicopterDepotAI", "LandfillSiteAI", "MaintenanceDepotAI", "PostOfficeAI",
-            "PowerPlantAI", "RadioMastAI", "SnowDumpAI", "SpaceElevatorAI", "SpaceRadarAI",
-            "WarehouseAI", "WeatherRadarAI",
+            "m_workPlaceCount0", "m_workPlaceCount1", "m_workPlaceCount2", "m_workPlaceCount3"
         };
 
-        public static UnitCounts ComputeNeeded(PlayerBuildingAI ai)
+        public static UnitCounts ComputeNeeded(PlayerBuildingAI ai, ISessionLog log)
         {
             if (ai == null)
                 return UnitCounts.None;
 
-            if (IsA(ai, "SchoolAI"))
-                return new UnitCounts(0, WorkUnits(ai), 0,
-                    UnitShortfall.UnitsForPeople(ReadIntMember(ai, "StudentCount") * 5 / 4), 0);
-            if (IsA(ai, "LibraryAI"))
-                return new UnitCounts(0, WorkUnits(ai),
-                    UnitShortfall.UnitsForPeople(ReadIntMember(ai, "VisitorCount") * 5 / 4), 0, 0);
-            if (IsA(ai, "HotelAI"))
-                return new UnitCounts(0, WorkUnits(ai),
-                    UnitShortfall.UnitsForPeople(VisitSum(ai)), 0,
-                    UnitShortfall.UnitsForPeople(FieldInt(ai, "m_rooms")));
-            if (IsA(ai, "HospitalAI") || IsA(ai, "EldercareAI") || IsA(ai, "ChildcareAI"))
-                return new UnitCounts(0, WorkUnits(ai),
-                    UnitShortfall.UnitsForPeople(ReadIntMember(ai, "PatientCapacity")), 0, 0);
-            if (IsA(ai, "CemeteryAI"))
-                return new UnitCounts(0, WorkUnits(ai),
-                    UnitShortfall.UnitsForPeople(FieldInt(ai, "m_corpseCapacity")), 0, 0);
-            if (IsA(ai, "PoliceStationAI"))
-                return new UnitCounts(0, WorkUnits(ai),
-                    UnitShortfall.UnitsForPeople(ReadIntMember(ai, "JailCapacity")), 0, 0);
-            if (IsA(ai, "ShelterAI"))
-                return new UnitCounts(0, WorkUnits(ai),
-                    UnitShortfall.UnitsForPeople(ShelterCapacity(ai)), 0, 0);
-            if (IsA(ai, "AirportBuildingAI"))
-                return new UnitCounts(0, WorkUnits(ai),
-                    UnitShortfall.UnitsForPeople(VisitSum(ai) * 3 / 2), 0, 0);
-            if (IsA(ai, "ParkAI") || IsA(ai, "TourBuildingAI"))
-                return new UnitCounts(0, 0,
-                    UnitShortfall.UnitsForPeople(VisitSum(ai) * 5 / 4), 0, 0);
-            if (IsA(ai, "MonumentAI") || IsA(ai, "SaunaAI"))
-                return new UnitCounts(0, WorkUnits(ai),
-                    UnitShortfall.UnitsForPeople(VisitSum(ai) * 5 / 4), 0, 0);
-            if (IsA(ai, "ParkBuildingAI"))
-                return new UnitCounts(0, 0,
-                    UnitShortfall.UnitsForPeople(VisitSum(ai) * 3 / 2), 0, 0);
-            if (IsA(ai, "RaceBuildingAI"))
-                return new UnitCounts(0, WorkUnits(ai),
-                    UnitShortfall.UnitsForPeople(VisitSum(ai) * 3 / 2), 0, 0);
-            if (IsA(ai, "MarketAI"))
-                return new UnitCounts(0, WorkUnits(ai),
-                    UnitShortfall.UnitsForPeople(FieldInt(ai, "m_visitPlaceCount")), 0, 0);
-            if (IsA(ai, "MainCampusBuildingAI") || IsA(ai, "MainIndustryBuildingAI"))
-                return new UnitCounts(0, WorkUnits(ai), UnitShortfall.UnitsForPeople(100), 0, 0);
-            if (IsA(ai, "ParkGateAI"))
+            int work;
+            if (!TryWorkUnits(ai, log, out work))
+                return UnitCounts.None;
+
+            if (ai is SchoolAI)
+            {
+                var school = (SchoolAI)ai;
+                return new UnitCounts(0, work, 0,
+                    UnitShortfall.UnitsForPeople(school.StudentCount * 5 / 4), 0);
+            }
+            if (ai is LibraryAI)
+            {
+                var library = (LibraryAI)ai;
+                return new UnitCounts(0, work,
+                    UnitShortfall.UnitsForPeople(library.VisitorCount * 5 / 4), 0, 0);
+            }
+            if (ai is HotelAI)
+            {
+                var hotel = (HotelAI)ai;
+                return new UnitCounts(0, work,
+                    UnitShortfall.UnitsForPeople(VisitPeople(hotel.m_visitPlaceCount0,
+                        hotel.m_visitPlaceCount1, hotel.m_visitPlaceCount2)), 0,
+                    UnitShortfall.UnitsForPeople(hotel.m_rooms));
+            }
+            if (ai is HospitalAI)
+            {
+                var hospital = (HospitalAI)ai;
+                return new UnitCounts(0, work, UnitShortfall.UnitsForPeople(hospital.PatientCapacity), 0, 0);
+            }
+            if (ai is EldercareAI)
+            {
+                var eldercare = (EldercareAI)ai;
+                return new UnitCounts(0, work, UnitShortfall.UnitsForPeople(eldercare.PatientCapacity), 0, 0);
+            }
+            if (ai is ChildcareAI)
+            {
+                var childcare = (ChildcareAI)ai;
+                return new UnitCounts(0, work, UnitShortfall.UnitsForPeople(childcare.PatientCapacity), 0, 0);
+            }
+            if (ai is CemeteryAI)
+            {
+                var cemetery = (CemeteryAI)ai;
+                return new UnitCounts(0, work, UnitShortfall.UnitsForPeople(cemetery.m_corpseCapacity), 0, 0);
+            }
+            if (ai is PoliceStationAI)
+            {
+                var police = (PoliceStationAI)ai;
+                return new UnitCounts(0, work, UnitShortfall.UnitsForPeople(police.JailCapacity), 0, 0);
+            }
+            if (ai is ShelterAI)
+            {
+                var shelter = (ShelterAI)ai;
+                return new UnitCounts(0, work, UnitShortfall.UnitsForPeople(ShelterCapacity(shelter, log)), 0, 0);
+            }
+            if (ai is AirportBuildingAI)
+            {
+                var airport = (AirportBuildingAI)ai;
+                int visit = VisitPeople(airport.m_visitPlaceCount0, airport.m_visitPlaceCount1,
+                    airport.m_visitPlaceCount2);
+                return new UnitCounts(0, work, UnitShortfall.UnitsForPeople(visit * 3 / 2), 0, 0);
+            }
+            if (ai is ParkAI)
+            {
+                var park = (ParkAI)ai;
+                int visit = VisitPeople(park.m_visitPlaceCount0, park.m_visitPlaceCount1,
+                    park.m_visitPlaceCount2);
+                return new UnitCounts(0, 0, UnitShortfall.UnitsForPeople(visit * 5 / 4), 0, 0);
+            }
+            if (ai is TourBuildingAI)
+            {
+                var tour = (TourBuildingAI)ai;
+                int visit = VisitPeople(tour.m_visitPlaceCount0, tour.m_visitPlaceCount1,
+                    tour.m_visitPlaceCount2);
+                return new UnitCounts(0, 0, UnitShortfall.UnitsForPeople(visit * 5 / 4), 0, 0);
+            }
+            if (ai is MonumentAI)
+            {
+                var monument = (MonumentAI)ai;
+                int visit = VisitPeople(monument.m_visitPlaceCount0, monument.m_visitPlaceCount1,
+                    monument.m_visitPlaceCount2);
+                return new UnitCounts(0, work, UnitShortfall.UnitsForPeople(visit * 5 / 4), 0, 0);
+            }
+            if (ai is SaunaAI)
+            {
+                var sauna = (SaunaAI)ai;
+                int visit = VisitPeople(sauna.m_visitPlaceCount0, sauna.m_visitPlaceCount1,
+                    sauna.m_visitPlaceCount2);
+                return new UnitCounts(0, work, UnitShortfall.UnitsForPeople(visit * 5 / 4), 0, 0);
+            }
+            if (ai is ParkBuildingAI)
+            {
+                var building = (ParkBuildingAI)ai;
+                int visit = VisitPeople(building.m_visitPlaceCount0, building.m_visitPlaceCount1,
+                    building.m_visitPlaceCount2);
+                return new UnitCounts(0, 0, UnitShortfall.UnitsForPeople(visit * 3 / 2), 0, 0);
+            }
+            if (ai is RaceBuildingAI)
+            {
+                var race = (RaceBuildingAI)ai;
+                int visit = VisitPeople(race.m_visitPlaceCount0, race.m_visitPlaceCount1,
+                    race.m_visitPlaceCount2);
+                return new UnitCounts(0, work, UnitShortfall.UnitsForPeople(visit * 3 / 2), 0, 0);
+            }
+            if (ai is MarketAI)
+            {
+                var market = (MarketAI)ai;
+                return new UnitCounts(0, work,
+                    UnitShortfall.UnitsForPeople(market.m_visitPlaceCount), 0, 0);
+            }
+            if (ai is MainCampusBuildingAI || ai is MainIndustryBuildingAI)
+                return new UnitCounts(0, work, UnitShortfall.UnitsForPeople(100), 0, 0);
+            if (ai is ParkGateAI)
                 return new UnitCounts(0, 0, UnitShortfall.UnitsForPeople(100), 0, 0);
 
-            if (IsWorkOnly(ai))
-                return new UnitCounts(0, WorkUnits(ai), 0, 0, 0);
-            return UnitCounts.None;
-        }
-
-        private static bool IsWorkOnly(PlayerBuildingAI ai)
-        {
-            foreach (var name in WorkOnlyTypes)
-            {
-                if (IsA(ai, name))
-                    return true;
-            }
-            return false;
+            return work > 0 ? new UnitCounts(0, work, 0, 0, 0) : UnitCounts.None;
         }
 
         public static void Resize(BuildingInfo prefabInfo, PlayerBuildingAI ai, ISessionLog log,
@@ -89,7 +144,7 @@ namespace CustomizeItRevisited
         {
             if (prefabInfo == null || ai == null)
                 return;
-            UnitCounts needed = ComputeNeeded(ai);
+            UnitCounts needed = ComputeNeeded(ai, log);
             if (needed.Total == 0)
                 return;
 
@@ -113,10 +168,12 @@ namespace CustomizeItRevisited
 
                     CitizenUnit[] units = citizenManager.m_units.m_buffer;
                     UnitCounts existing = CountExisting(units, buildings[i].m_citizenUnits);
-                    int freeUnits = UnitShortfall.CityPoolCapacity - citizenManager.m_unitCount;
+                    int pool = units.Length;
+                    int freeUnits = pool - citizenManager.m_unitCount;
                     if (freeUnits < 0)
                         freeUnits = 0;
-                    UnitShortfallResult plan = UnitShortfall.Plan(needed, existing, freeUnits);
+                    int reserve = (pool + 19) / 20;
+                    UnitShortfallResult plan = UnitShortfall.Plan(needed, existing, freeUnits, reserve);
                     if (plan.StoppedForPool)
                     {
                         if (!poolReported)
@@ -168,8 +225,7 @@ namespace CustomizeItRevisited
 
             uint last = head;
             int guard = 0;
-            while (last < units.Length && units[last].m_nextUnit != 0 &&
-                   guard++ < UnitShortfall.CityPoolCapacity)
+            while (last < units.Length && units[last].m_nextUnit != 0 && guard++ < units.Length)
                 last = units[last].m_nextUnit;
             if (last < units.Length)
                 units[last].m_nextUnit = firstUnit;
@@ -180,7 +236,7 @@ namespace CustomizeItRevisited
             int home = 0, work = 0, visit = 0, student = 0, hotel = 0;
             uint id = firstUnit;
             int guard = 0;
-            while (id != 0 && id < units.Length && guard++ < UnitShortfall.CityPoolCapacity)
+            while (id != 0 && id < units.Length && guard++ < units.Length)
             {
                 CitizenUnit.Flags flags = units[id].m_flags;
                 if ((flags & CitizenUnit.Flags.Home) != 0) home++;
@@ -193,28 +249,20 @@ namespace CustomizeItRevisited
             return new UnitCounts(home, work, visit, student, hotel);
         }
 
-        private static int WorkUnits(PlayerBuildingAI ai)
+        private static int VisitPeople(int low, int medium, int high)
         {
-            int people = FieldInt(ai, "m_workPlaceCount0") + FieldInt(ai, "m_workPlaceCount1") +
-                FieldInt(ai, "m_workPlaceCount2") + FieldInt(ai, "m_workPlaceCount3");
-            return UnitShortfall.UnitsForPeople(people);
+            return low + medium + high;
         }
 
-        private static int VisitSum(PlayerBuildingAI ai)
+        private static int ShelterCapacity(ShelterAI shelter, ISessionLog log)
         {
-            return FieldInt(ai, "m_visitPlaceCount0") + FieldInt(ai, "m_visitPlaceCount1") +
-                FieldInt(ai, "m_visitPlaceCount2");
-        }
-
-        private static int ShelterCapacity(PlayerBuildingAI ai)
-        {
-            int capacity = FieldInt(ai, "m_capacity");
-            if (HasDoomsdayVault(ai))
+            int capacity = shelter.m_capacity;
+            if (HasDoomsdayVault(shelter, log))
                 capacity = capacity * 13 / 10;
             return capacity;
         }
 
-        private static bool HasDoomsdayVault(PlayerBuildingAI ai)
+        private static bool HasDoomsdayVault(PlayerBuildingAI ai, ISessionLog log)
         {
             try
             {
@@ -230,63 +278,82 @@ namespace CustomizeItRevisited
                     BuildingInfo info = manager.m_buildings.m_buffer[id].Info;
                     if (info != null && info.m_class != null &&
                         info.m_class.m_level == ai.m_info.m_class.m_level &&
-                        info.m_buildingAI != null &&
-                        info.m_buildingAI.GetType().Name == "DoomsdayVaultAI")
+                        info.m_buildingAI is DoomsdayVaultAI)
                         return true;
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                log.Log("Could not check for a Doomsday Vault: " + ex.Message);
                 return false;
             }
             return false;
         }
 
-        private static bool IsA(PlayerBuildingAI ai, string typeName)
+        private static FieldInfo[] GetWorkFields(Type type)
         {
-            for (Type type = ai.GetType(); type != null && type != typeof(object); type = type.BaseType)
+            lock (Gate)
             {
-                if (type.Name == typeName)
-                    return true;
+                FieldInfo[] cached;
+                if (WorkFields.TryGetValue(type, out cached))
+                    return cached;
             }
-            return false;
-        }
 
-        private static int FieldInt(object target, string name)
-        {
-            try
+            FieldInfo[] fields = null;
+            var found = new FieldInfo[WorkFieldNames.Length];
+            bool all = true;
+            for (int i = 0; i < WorkFieldNames.Length; i++)
             {
-                FieldInfo field = target.GetType().GetField(name,
+                FieldInfo field = type.GetField(WorkFieldNames[i],
                     BindingFlags.Public | BindingFlags.Instance);
-                if (field == null)
-                    return 0;
-                object value = field.GetValue(target);
-                return value == null ? 0 : Convert.ToInt32(value, CultureInfo.InvariantCulture);
-            }
-            catch (Exception)
-            {
-                return 0;
-            }
-        }
-
-        private static int ReadIntMember(object target, string name)
-        {
-            try
-            {
-                Type type = target.GetType();
-                PropertyInfo property = type.GetProperty(name,
-                    BindingFlags.Public | BindingFlags.Instance);
-                if (property != null && property.CanRead)
+                if (field == null || field.FieldType != typeof(int) || field.IsInitOnly || field.IsLiteral)
                 {
-                    object value = property.GetValue(target, null);
-                    return value == null ? 0 : Convert.ToInt32(value, CultureInfo.InvariantCulture);
+                    all = false;
+                    break;
                 }
-                return FieldInt(target, name);
+                found[i] = field;
             }
-            catch (Exception)
+            if (all)
+                fields = found;
+
+            lock (Gate)
             {
-                return 0;
+                FieldInfo[] existing;
+                if (WorkFields.TryGetValue(type, out existing))
+                    return existing;
+                WorkFields[type] = fields;
+                return fields;
             }
+        }
+
+        private static bool TryWorkUnits(PlayerBuildingAI ai, ISessionLog log, out int units)
+        {
+            units = 0;
+            FieldInfo[] fields = GetWorkFields(ai.GetType());
+            if (fields == null)
+                return true;
+
+            int people = 0;
+            foreach (var field in fields)
+            {
+                try
+                {
+                    object raw = field.GetValue(ai);
+                    if (raw == null)
+                    {
+                        log.Log("Could not read " + field.Name + " on " + ai.GetType().Name + ".");
+                        return false;
+                    }
+                    people += Convert.ToInt32(raw, CultureInfo.InvariantCulture);
+                }
+                catch (Exception ex)
+                {
+                    log.Log("Could not read " + field.Name + " on " + ai.GetType().Name + ": " + ex.Message);
+                    return false;
+                }
+            }
+            units = UnitShortfall.UnitsForPeople(people);
+            return true;
         }
     }
 }
