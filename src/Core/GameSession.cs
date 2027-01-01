@@ -33,7 +33,7 @@ namespace CustomizeItRevisited.Core
     public interface IPrefabValueStore
     {
         void CaptureOriginals();
-        void RestoreOriginals(bool adjustCampusTotals);
+        void RestoreOriginals();
         bool TryGetOriginal(string building, string field, out decimal value);
         bool TryApply(string building, string field, decimal value);
         void ApplyFinished();
@@ -189,15 +189,15 @@ namespace CustomizeItRevisited.Core
 
         public void Unload(IPrefabValueStore store)
         {
-            RestoreAndClear(store, false);
+            RestoreAndClear(store);
         }
 
         public void Release(IPrefabValueStore store)
         {
-            RestoreAndClear(store, true);
+            RestoreAndClear(store);
         }
 
-        private void RestoreAndClear(IPrefabValueStore store, bool adjustCampusTotals)
+        private void RestoreAndClear(IPrefabValueStore store)
         {
             lock (_gate)
             {
@@ -209,7 +209,7 @@ namespace CustomizeItRevisited.Core
                     return;
                 try
                 {
-                    store.RestoreOriginals(adjustCampusTotals);
+                    store.RestoreOriginals();
                 }
                 catch (Exception ex)
                 {

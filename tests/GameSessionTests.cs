@@ -27,7 +27,6 @@ namespace CustomizeItRevisited.Tests
             public int CaptureCount;
             public int RestoreCount;
             public int ApplyFinishedCount;
-            public bool LastRestoreAdjustCampus;
 
             public FakeStore(List<string> events = null)
             {
@@ -47,10 +46,9 @@ namespace CustomizeItRevisited.Tests
                 _originals = new Dictionary<string, decimal>(Current, StringComparer.Ordinal);
             }
 
-            public void RestoreOriginals(bool adjustCampusTotals)
+            public void RestoreOriginals()
             {
                 RestoreCount++;
-                LastRestoreAdjustCampus = adjustCampusTotals;
                 Events.Add("restore");
                 if (_originals != null)
                 {
@@ -179,7 +177,6 @@ namespace CustomizeItRevisited.Tests
             session.Unload(store);
 
             Assert.Equal(1, store.RestoreCount);
-            Assert.False(store.LastRestoreAdjustCampus);
             Assert.Equal(10m, store.Value(FireHouse, "m_fireTruckCount"));
             Assert.Equal(40m, store.Value(Hotel, "m_minRoomCost"));
             Assert.False(session.IsActive);
@@ -197,7 +194,6 @@ namespace CustomizeItRevisited.Tests
             session.Release(store);
 
             Assert.Equal(10m, store.Value(FireHouse, "m_fireTruckCount"));
-            Assert.True(store.LastRestoreAdjustCampus);
             Assert.False(session.IsActive);
             Assert.False(session.RunQueued(token,
                 c => c.Set(FireHouse, "m_fireTruckCount", "15", Lookup(store))));

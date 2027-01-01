@@ -63,7 +63,6 @@ namespace CustomizeItRevisited
     internal sealed class AiSnapshot
     {
         public PlayerBuildingAI Ai;
-        public BuildingInfo Info;
         public string Building;
         public readonly Dictionary<string, FieldSnapshot> Fields =
             new Dictionary<string, FieldSnapshot>(StringComparer.Ordinal);
@@ -86,8 +85,6 @@ namespace CustomizeItRevisited
 
     internal sealed class PrefabValueStore : IPrefabValueStore
     {
-        private const string CampusAttractivenessField = "m_campusAttractiveness";
-
         private readonly object _gate = new object();
         private readonly BuildingFieldCache _fields;
         private readonly ISessionLog _log;
@@ -97,7 +94,6 @@ namespace CustomizeItRevisited
         private readonly List<AiSnapshot> _snapshots = new List<AiSnapshot>();
         private readonly HashSet<string> _dirty = new HashSet<string>(StringComparer.Ordinal);
         private bool _poolReported;
-        private bool _loading;
         private FieldInfo _hotelFocusField;
         private bool _hotelFocusFieldResolved;
 
@@ -113,9 +109,8 @@ namespace CustomizeItRevisited
             lock (_gate)
             {
                 if (_entries.Count > 0 || _snapshots.Count > 0)
-                    RestoreOriginalsLocked(false);
+                    RestoreOriginalsLocked();
                 _poolReported = false;
-                _loading = true;
 
                 var seenNames = new HashSet<string>(StringComparer.Ordinal);
                 var skippedDuplicates = new HashSet<string>(StringComparer.Ordinal);
@@ -181,18 +176,17 @@ namespace CustomizeItRevisited
             }
         }
 
-        public void RestoreOriginals(bool adjustCampusTotals)
+        public void RestoreOriginals()
         {
             lock (_gate)
             {
-                RestoreOriginalsLocked(adjustCampusTotals);
+                RestoreOriginalsLocked();
                 _dirty.Clear();
                 _poolReported = false;
-                _loading = false;
             }
         }
 
-        private void RestoreOriginalsLocked(bool adjustCampusTotals)
+        private void RestoreOriginalsLocked()
         {
             foreach (var snapshot in _snapshots)
             {
@@ -201,8 +195,6 @@ namespace CustomizeItRevisited
                     FieldSnapshot field = pair.Value;
                     if (!field.Modified)
                         continue;
-                    decimal oldValue;
-                    bool hasOld = TryReadCurrent(snapshot.Ai, snapshot.Building, pair.Key, field, out oldValue);
                     try
                     {
                         field.Field.SetValue(snapshot.Ai, field.Original);
@@ -214,8 +206,7 @@ namespace CustomizeItRevisited
                         continue;
                     }
                     field.Modified = false;
-                    FollowOns(snapshot.Info, snapshot.Ai, snapshot.Building, pair.Key, hasOld,
-                        oldValue, field.OriginalValue, adjustCampusTotals);
+                    FollowOns(snapshot.Ai, snapshot.Building, pair.Key);
                 }
             }
             _snapshots.Clear();
@@ -254,8 +245,6 @@ namespace CustomizeItRevisited
                 FieldSnapshot snapshot;
                 if (!entry.Snapshot.Fields.TryGetValue(field, out snapshot))
                     return true;
-                decimal oldValue;
-                bool hasOld = TryReadCurrent(entry.Ai, building, field, snapshot, out oldValue);
                 try
                 {
                     if (!_fields.TryWrite(snapshot.Field, entry.Ai, value))
@@ -271,11 +260,7 @@ namespace CustomizeItRevisited
                     return false;
                 }
                 snapshot.Modified = value != snapshot.OriginalValue;
-                if (!hasOld || oldValue != value)
-                {
-                    FollowOns(entry.Info, entry.Ai, entry.Name, field, hasOld,
-                        oldValue, value, !_loading);
-                }
+                FollowOns(entry.Ai, entry.Name, field);
                 _dirty.Add(entry.Name);
                 return true;
             }
@@ -295,8 +280,6 @@ namespace CustomizeItRevisited
                     return true;
                 if (!snapshot.Modified)
                     return true;
-                decimal oldValue;
-                bool hasOld = TryReadCurrent(entry.Ai, building, field, snapshot, out oldValue);
                 try
                 {
                     snapshot.Field.SetValue(entry.Ai, snapshot.Original);
@@ -307,8 +290,7 @@ namespace CustomizeItRevisited
                     return false;
                 }
                 snapshot.Modified = false;
-                FollowOns(entry.Info, entry.Ai, entry.Name, field, hasOld,
-                    oldValue, snapshot.OriginalValue, true);
+                FollowOns(entry.Ai, entry.Name, field);
                 _dirty.Add(entry.Name);
                 return true;
             }
@@ -318,7 +300,6 @@ namespace CustomizeItRevisited
         {
             lock (_gate)
             {
-                _loading = false;
                 if (_dirty.Count == 0)
                     return;
                 var names = new List<string>(_dirty);
@@ -361,7 +342,7 @@ namespace CustomizeItRevisited
 
         private AiSnapshot CreateSnapshot(PlayerBuildingAI ai, BuildingInfo info, string building)
         {
-            var snapshot = new AiSnapshot { Ai = ai, Info = info, Building = building };
+            var snapshot = new AiSnapshot { Ai = ai, Building = building };
             Dictionary<string, FieldInfo> fields = _fields.GetFields(ai.GetType());
             foreach (var definition in Catalog.All)
             {
@@ -393,18 +374,7 @@ namespace CustomizeItRevisited
             return snapshot;
         }
 
-        private bool TryReadCurrent(PlayerBuildingAI ai, string building, string fieldName,
-            FieldSnapshot field, out decimal value)
-        {
-            value = 0m;
-            if (_fields.TryRead(field.Field, ai, out value))
-                return true;
-            _log.Log("Could not read " + building + "." + fieldName + " before changing it.");
-            return false;
-        }
-
-        private void FollowOns(BuildingInfo info, PlayerBuildingAI ai, string building, string field,
-            bool hasOld, decimal oldValue, decimal newValue, bool adjustCampusTotals)
+        private void FollowOns(PlayerBuildingAI ai, string building, string field)
         {
             try
             {
@@ -412,12 +382,6 @@ namespace CustomizeItRevisited
                     UpdateHotelFocus((HotelAI)ai, building);
                 if (IsExtractField(field) && ai is ExtractingFacilityAI)
                     CopyExtract((ExtractingFacilityAI)ai, building);
-                if (adjustCampusTotals && hasOld && oldValue != newValue && ai is CampusBuildingAI &&
-                    field == CampusAttractivenessField)
-                {
-                    StandingCampus.Adjust(info, (CampusBuildingAI)ai, (long)oldValue,
-                        (long)newValue, _log);
-                }
             }
             catch (Exception ex)
             {

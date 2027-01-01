@@ -47,4 +47,4 @@ Every value the original mod lists for buildings, with its label, and these newe
 | ServicePointAI | m_cargoTrafficLimit, m_garbageTrafficLimit |
 | StockExchangeAI | m_taxBonusRadius, m_taxBonus, m_earnForUpgrade, m_upgradePrice |
 
-Left out on purpose: fields that describe how a building is wired together (m_mainGate, m_canInvertTarget, m_variationGroupID and the like), and m_noiseRadius on AirportBuildingAI and MainCampusBuildingAI, which the game never reads.
+Left out on purpose: fields that describe how a building is wired together (m_mainGate, m_canInvertTarget, m_variationGroupID and the like), m_campusAttractiveness, which the game keeps in a running campus total in the save, and m_noiseRadius on AirportBuildingAI and MainCampusBuildingAI, which the game never reads.

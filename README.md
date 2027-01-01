@@ -5,8 +5,6 @@ It is a rewrite of Customize It! Extended by Ryan Macham (Celisuis), used under 
 
 **In development.** There is no build to install yet. `docs/spec.md` says what it will do.
 
-To remove the mod from a city, reset the changed campus values first, or the campus keeps the surplus.
-
 ## Build and test
 
 - `dotnet test tests` runs the Core tests.

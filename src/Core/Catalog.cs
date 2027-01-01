@@ -197,7 +197,6 @@ namespace CustomizeItRevisited.Core
             D("m_bonusEffectRadius", "Bonus Effect Radius", ValueCategory.AreaEffects, ValueKind.Decimal, 0m, 50000m, "m"),
             D("m_burialRate", "Burial Rate", ValueCategory.Service, ValueKind.Whole, 0m, 100000m, null),
             D("m_businessAttractiveness", "Business Attractiveness", ValueCategory.Service, ValueKind.Whole, 0m, 100m, null),
-            D("m_campusAttractiveness", "Campus Attractiveness", ValueCategory.AreaEffects, ValueKind.Whole, 0m, 1000000m, null),
             D("m_capacity", "Capacity", ValueCategory.Service, ValueKind.Whole, 1m, 10000m, null),
             D("m_cargoPlaneLoadingTime", "Cargo Plane Loading Time", ValueCategory.Service, ValueKind.Whole, 0m, 1000000m, null),
             D("m_cargoTrafficLimit", "Cargo Traffic Limit", ValueCategory.Service, ValueKind.Whole, 0m, 1000000m, null),

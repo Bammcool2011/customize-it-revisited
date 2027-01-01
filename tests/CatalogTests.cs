@@ -23,7 +23,6 @@ namespace CustomizeItRevisited.Tests
             new[] { "m_boatCount", "Boat Count" },
             new[] { "m_bonusEffectRadius", "Bonus Effect Radius" },
             new[] { "m_burialRate", "Burial Rate" },
-            new[] { "m_campusAttractiveness", "Campus Attractiveness" },
             new[] { "m_capacity", "Capacity" },
             new[] { "m_cargoTransportAccumulation", "Cargo Transport Accumulation" },
             new[] { "m_cargoTransportRadius", "Cargo Transport Radius" },
