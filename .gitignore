@@ -1,0 +1,6 @@
+bin/
+obj/
+*.dll
+*.crp
+.DS_Store
+.scratch/tmp/
