@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Globalization;
 
 namespace CustomizeItOverhaul.Core
@@ -57,6 +56,13 @@ namespace CustomizeItOverhaul.Core
 
         public bool TryParse(string text, out decimal value, out ParseError error)
         {
+            if (!TryParseUnchecked(text, out value, out error))
+                return false;
+            return Validate(value, out value, out error);
+        }
+
+        public bool TryParseUnchecked(string text, out decimal value, out ParseError error)
+        {
             value = 0;
             error = ParseError.None;
 
@@ -69,7 +75,17 @@ namespace CustomizeItOverhaul.Core
                 return false;
             }
 
-            return Validate(value, out value, out error);
+            if (Kind == ValueKind.Whole)
+            {
+                if (value != decimal.Truncate(value))
+                {
+                    error = ParseError.NotWhole;
+                    return false;
+                }
+                value = decimal.Truncate(value);
+            }
+
+            return true;
         }
 
         public bool TryNormalize(decimal input, out decimal normalized, out ParseError error)
@@ -175,7 +191,7 @@ namespace CustomizeItOverhaul.Core
             D("m_cargoTransportRadius", "Cargo Transport Radius", ValueCategory.AreaEffects, ValueKind.Decimal, 0m, 50000m, "m"),
             D("m_cashCollectingAccumulation", "Cash Collecting Accumulation", ValueCategory.Service, ValueKind.Whole, 0m, 1000000m, null),
             D("m_cashCollectingRadius", "Cash Collecting Radius", ValueCategory.AreaEffects, ValueKind.Decimal, 0m, 50000m, "m"),
-            D("m_cleaningRate", "Cleaning Rate", ValueCategory.Utilities, ValueKind.Whole, 1m, 1000000m, null),
+            D("m_cleaningRate", "Cleaning Rate", ValueCategory.Utilities, ValueKind.Whole, 1m, 100000m, null),
             D("m_collectingVanCount", "Collecting Van Count", ValueCategory.Service, ValueKind.Whole, 0m, 1000m, null),
             D("m_collectRadius", "Garbage Collection Radius", ValueCategory.AreaEffects, ValueKind.Decimal, 0m, 50000m, "m"),
             D("m_constructionCost", "Construction Cost", ValueCategory.Costs, ValueKind.Whole, 0m, 10000000m, null),
@@ -197,7 +213,7 @@ namespace CustomizeItOverhaul.Core
             D("m_evacuationBusCount", "Bus Count", ValueCategory.Service, ValueKind.Whole, 0m, 1000m, null),
             D("m_evacuationRange", "Evacuation Range", ValueCategory.AreaEffects, ValueKind.Decimal, 0m, 50000m, "m"),
             D("m_extractRadius", "Extract Radius", ValueCategory.AreaEffects, ValueKind.Decimal, 0m, 50000m, "m"),
-            D("m_extractRate", "Extract Rate", ValueCategory.Service, ValueKind.Whole, 1m, 1000000m, null),
+            D("m_extractRate", "Extract Rate", ValueCategory.Service, ValueKind.Whole, 1m, 100000m, null),
             D("m_facultyBonusFactor", "Faculty Bonus Factor", ValueCategory.AreaEffects, ValueKind.Whole, 0m, 1000000m, null),
             D("m_fireDepartmentAccumulation", "Fire Department Accumulation", ValueCategory.Service, ValueKind.Whole, 0m, 1000000m, null),
             D("m_fireDepartmentRadius", "Fire Department Radius", ValueCategory.AreaEffects, ValueKind.Decimal, 0m, 50000m, "m"),
@@ -221,10 +237,10 @@ namespace CustomizeItOverhaul.Core
             D("m_hearseCount", "Hearse Count", ValueCategory.Service, ValueKind.Whole, 0m, 1000m, null),
             D("m_heatingProduction", "Heating Production", ValueCategory.Utilities, ValueKind.Whole, 0m, 1000000m, null),
             D("m_helicopterCount", "Helicopter Count", ValueCategory.Service, ValueKind.Whole, 0m, 1000m, null),
-            D("m_inputRate1", "Input Rate 1", ValueCategory.Service, ValueKind.Whole, 1m, 1000000m, null),
-            D("m_inputRate2", "Input Rate 2", ValueCategory.Service, ValueKind.Whole, 1m, 1000000m, null),
-            D("m_inputRate3", "Input Rate 3", ValueCategory.Service, ValueKind.Whole, 1m, 1000000m, null),
-            D("m_inputRate4", "Input Rate 4", ValueCategory.Service, ValueKind.Whole, 1m, 1000000m, null),
+            D("m_inputRate1", "Input Rate 1", ValueCategory.Service, ValueKind.Whole, 1m, 100000m, null),
+            D("m_inputRate2", "Input Rate 2", ValueCategory.Service, ValueKind.Whole, 1m, 100000m, null),
+            D("m_inputRate3", "Input Rate 3", ValueCategory.Service, ValueKind.Whole, 1m, 100000m, null),
+            D("m_inputRate4", "Input Rate 4", ValueCategory.Service, ValueKind.Whole, 1m, 100000m, null),
             D("m_jailCapacity", "Jail Capacity", ValueCategory.Service, ValueKind.Whole, 1m, 1000000m, null),
             D("m_landValueAccumulation", "Land Value Accumulation", ValueCategory.AreaEffects, ValueKind.Whole, 0m, 1000000m, null),
             D("m_landValueBonus", "Land Value Bonus", ValueCategory.AreaEffects, ValueKind.Whole, 0m, 1000000m, null),
@@ -247,7 +263,7 @@ namespace CustomizeItOverhaul.Core
             D("m_noiseAccumulation", "Noise Accumulation", ValueCategory.AreaEffects, ValueKind.Whole, 0m, 1000000m, null),
             D("m_noiseRadius", "Noise Radius", ValueCategory.AreaEffects, ValueKind.Decimal, 0m, 50000m, "m"),
             D("m_outletPollution", "Outlet Pollution", ValueCategory.Utilities, ValueKind.Whole, 0m, 100m, null),
-            D("m_outputRate", "Output Rate", ValueCategory.Service, ValueKind.Whole, 1m, 1000000m, null),
+            D("m_outputRate", "Output Rate", ValueCategory.Service, ValueKind.Whole, 1m, 100000m, null),
             D("m_outputVehicleCount", "Output Vehicle Count", ValueCategory.Service, ValueKind.Whole, 0m, 1000m, null),
             D("m_patientCapacity", "Patient Capacity", ValueCategory.Service, ValueKind.Whole, 1m, 5000m, null),
             D("m_percentageChanceElementaryEducation", "Elementary Education Chance", ValueCategory.Service, ValueKind.Decimal, 0m, 100m, "%"),

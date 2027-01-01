@@ -278,5 +278,17 @@ namespace CustomizeItOverhaul.Tests
             Assert.Equal(ValueKind.Decimal, Catalog.Find("m_percentageChanceElementaryEducation").Kind);
             Assert.Equal(ValueKind.Whole, Catalog.Find("m_rooms").Kind);
         }
+
+        [Fact]
+        public void Operator_values_of_radius_50000_and_100_staff_are_allowed()
+        {
+            decimal value;
+            ParseError error;
+            Assert.True(Catalog.Find("m_fireDepartmentRadius").TryParse("50000", out value, out error));
+            Assert.Equal(50000m, value);
+            Assert.True(Catalog.Find("m_workPlaceCount0").TryParse("100", out value, out error));
+            Assert.Equal(100m, value);
+            Assert.True(Catalog.Find("m_workPlaceCount3").TryParse("100", out value, out error));
+        }
     }
 }
