@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
-using CustomizeItOverhaul.Core;
+using CustomizeItRevisited.Core;
 using Xunit;
 
-namespace CustomizeItOverhaul.Tests
+namespace CustomizeItRevisited.Tests
 {
     public class CatalogTests
     {
@@ -289,6 +289,69 @@ namespace CustomizeItOverhaul.Tests
             Assert.True(Catalog.Find("m_workPlaceCount0").TryParse("100", out value, out error));
             Assert.Equal(100m, value);
             Assert.True(Catalog.Find("m_workPlaceCount3").TryParse("100", out value, out error));
+        }
+
+        [Theory]
+        [InlineData("m_workPlaceCount0", 1000)]
+        [InlineData("m_workPlaceCount1", 1000)]
+        [InlineData("m_workPlaceCount2", 1000)]
+        [InlineData("m_workPlaceCount3", 1000)]
+        [InlineData("m_visitorCount", 5000)]
+        [InlineData("m_patientCapacity", 5000)]
+        [InlineData("m_rooms", 2000)]
+        [InlineData("m_studentCount", 10000)]
+        [InlineData("m_visitPlaceCount", 10000)]
+        [InlineData("m_visitPlaceCount0", 10000)]
+        [InlineData("m_visitPlaceCount1", 10000)]
+        [InlineData("m_visitPlaceCount2", 10000)]
+        [InlineData("m_corpseCapacity", 10000)]
+        [InlineData("m_jailCapacity", 10000)]
+        [InlineData("m_capacity", 10000)]
+        [InlineData("m_residentCapacity", 10000)]
+        public void Citizen_unit_reserving_fields_are_capped_at_the_agreed_limit(string field, int max)
+        {
+            var definition = Catalog.Find(field);
+            Assert.True(definition != null, "Missing catalog row: " + field);
+            Assert.Equal((decimal)max, definition.Max);
+            Assert.True(definition.Max <= 10000m, field + " can exhaust the city's citizen unit pool");
+        }
+
+        [Theory]
+        [InlineData("m_fireDepartmentRadius")]
+        [InlineData("m_firewatchRadius")]
+        [InlineData("m_healthCareRadius")]
+        [InlineData("m_deathCareRadius")]
+        [InlineData("m_educationRadius")]
+        [InlineData("m_libraryRadius")]
+        [InlineData("m_policeDepartmentRadius")]
+        [InlineData("m_collectRadius")]
+        [InlineData("m_maintenanceRadius")]
+        [InlineData("m_publicTransportRadius")]
+        [InlineData("m_cargoTransportRadius")]
+        [InlineData("m_cashCollectingRadius")]
+        [InlineData("m_serviceRadius")]
+        [InlineData("m_vehicleRadius")]
+        [InlineData("m_evacuationRange")]
+        [InlineData("m_detectionRange")]
+        public void Service_radii_and_ranges_are_service_values(string field)
+        {
+            var definition = Catalog.Find(field);
+            Assert.True(definition != null, "Missing catalog row: " + field);
+            Assert.Equal(ValueCategory.Service, definition.Category);
+        }
+
+        [Theory]
+        [InlineData("m_pollutionRadius")]
+        [InlineData("m_noiseRadius")]
+        [InlineData("m_entertainmentRadius")]
+        [InlineData("m_attractivenessRadius")]
+        [InlineData("m_taxBonusRadius")]
+        [InlineData("m_bonusEffectRadius")]
+        public void Pollution_noise_entertainment_attractiveness_tax_and_bonus_radii_stay_area_effects(string field)
+        {
+            var definition = Catalog.Find(field);
+            Assert.True(definition != null, "Missing catalog row: " + field);
+            Assert.Equal(ValueCategory.AreaEffects, definition.Category);
         }
     }
 }

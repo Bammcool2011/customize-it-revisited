@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.Threading;
-using CustomizeItOverhaul.Core;
+using CustomizeItRevisited.Core;
 using Xunit;
 
-namespace CustomizeItOverhaul.Tests
+namespace CustomizeItRevisited.Tests
 {
     public class NumbersTests
     {

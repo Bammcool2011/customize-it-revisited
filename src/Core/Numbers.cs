@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace CustomizeItOverhaul.Core
+namespace CustomizeItRevisited.Core
 {
     public static class Numbers
     {

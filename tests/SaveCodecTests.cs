@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using System.Threading;
-using CustomizeItOverhaul.Core;
+using CustomizeItRevisited.Core;
 using Xunit;
 
-namespace CustomizeItOverhaul.Tests
+namespace CustomizeItRevisited.Tests
 {
     public class SaveCodecTests
     {
@@ -56,7 +56,7 @@ namespace CustomizeItOverhaul.Tests
         {
             var result = SaveCodec.Read(SaveCodec.Write(NewCityResult()));
             var text = SaveCodec.Write(NewCityResult());
-            Assert.Equal("CustomizeItOverhaul v1\n", text);
+            Assert.Equal("CustomizeItRevisited v1\n", text);
             Assert.Equal(SaveStatus.Changes, result.Status);
             Assert.Equal(0, result.Changes.TotalChanges);
         }
@@ -134,7 +134,7 @@ namespace CustomizeItOverhaul.Tests
         [Fact]
         public void Unknown_buildings_and_fields_survive_read_and_write_unchanged()
         {
-            var header = "CustomizeItOverhaul v1\n";
+            var header = "CustomizeItRevisited v1\n";
             var unknownField = "Line1\\nLine2\\tTab\\\\Slash\\r"; // escaped newline, tab, backslash, carriage return
             var text = header
                 + "Missing Building\tm_futureField\tsome\\tvalue\\n\\r\\\\\n"
@@ -164,7 +164,7 @@ namespace CustomizeItOverhaul.Tests
         [Fact]
         public void Unknown_building_with_an_unknown_field_round_trips_exactly()
         {
-            var text = "CustomizeItOverhaul v1\nGone Building\tm_goneField\tplain text\n";
+            var text = "CustomizeItRevisited v1\nGone Building\tm_goneField\tplain text\n";
             var result = SaveCodec.Read(text);
             Assert.Equal(SaveStatus.Changes, result.Status);
             Assert.Equal(text, SaveCodec.Write(result));
@@ -172,25 +172,21 @@ namespace CustomizeItOverhaul.Tests
 
         [Theory]
         [InlineData("no header\n")]
-        [InlineData("CustomizeItOverhaul v\n")]
-        [InlineData("CustomizeItOverhaul v0\n")]
-        [InlineData("CustomizeItOverhaul v-1\n")]
-        [InlineData("CustomizeItOverhaul v1x\n")]
-        [InlineData("CustomizeItOverhaul v1\nOnly one column\n")]
-        [InlineData("CustomizeItOverhaul v1\nA\tm_rooms\n")]
-        [InlineData("CustomizeItOverhaul v1\nA\tm_rooms\t80\textra\n")]
-        [InlineData("CustomizeItOverhaul v1\n\tm_rooms\t80\n")]
-        [InlineData("CustomizeItOverhaul v1\nA\t\t80\n")]
-        [InlineData("CustomizeItOverhaul v1\nA\tm_rooms\t\n")]
-        [InlineData("CustomizeItOverhaul v1\nA\tm_rooms\tabc\n")]
-        [InlineData("CustomizeItOverhaul v1\nA\tm_rooms\t12.5\n")]
-        [InlineData("CustomizeItOverhaul v1\nA\tm_rooms\t5000\n")]
-        [InlineData("CustomizeItOverhaul v1\nA\tm_useGroundWater\tmaybe\n")]
-        [InlineData("CustomizeItOverhaul v1\nA\tm_rooms\t80\nA\tm_rooms\t90\n")]
-        [InlineData("CustomizeItOverhaul v1\nA\tm_rooms\t80\n\n")]
-        [InlineData("CustomizeItOverhaul v1\nA\\x\tm_rooms\t80\n")]
-        [InlineData("CustomizeItOverhaul v1\nA\\\tm_rooms\t80\n")]
-        [InlineData("CustomizeItOverhaul v1\nA\tm_future\\q\t80\n")]
+        [InlineData("CustomizeItRevisited v\n")]
+        [InlineData("CustomizeItRevisited v0\n")]
+        [InlineData("CustomizeItRevisited v-1\n")]
+        [InlineData("CustomizeItRevisited v1x\n")]
+        [InlineData("CustomizeItRevisited v1\nOnly one column\n")]
+        [InlineData("CustomizeItRevisited v1\nA\tm_rooms\n")]
+        [InlineData("CustomizeItRevisited v1\nA\tm_rooms\t80\textra\n")]
+        [InlineData("CustomizeItRevisited v1\n\tm_rooms\t80\n")]
+        [InlineData("CustomizeItRevisited v1\nA\t\t80\n")]
+        [InlineData("CustomizeItRevisited v1\nA\tm_rooms\t\n")]
+        [InlineData("CustomizeItRevisited v1\nA\tm_rooms\t80\nA\tm_rooms\t90\n")]
+        [InlineData("CustomizeItRevisited v1\nA\tm_rooms\t80\n\n")]
+        [InlineData("CustomizeItRevisited v1\nA\\x\tm_rooms\t80\n")]
+        [InlineData("CustomizeItRevisited v1\nA\\\tm_rooms\t80\n")]
+        [InlineData("CustomizeItRevisited v1\nA\tm_future\\q\t80\n")]
         public void Damaged_data_is_reported_as_damaged_and_never_written_over(string text)
         {
             var result = SaveCodec.Read(text);
@@ -206,7 +202,7 @@ namespace CustomizeItOverhaul.Tests
         [Fact]
         public void Newer_version_is_reported_and_never_written_over()
         {
-            foreach (var header in new[] { "CustomizeItOverhaul v2", "CustomizeItOverhaul v99999999999999999999" })
+            foreach (var header in new[] { "CustomizeItRevisited v2", "CustomizeItRevisited v99999999999999999999" })
             {
                 var result = SaveCodec.Read(header + "\nA\tm_rooms\t80\n");
                 Assert.Equal(SaveStatus.NewerVersion, result.Status);
@@ -251,27 +247,73 @@ namespace CustomizeItOverhaul.Tests
         [Fact]
         public void Crlf_line_endings_are_accepted()
         {
-            var result = SaveCodec.Read("CustomizeItOverhaul v1\r\nFire House\tm_fireTruckCount\t12\r\n");
+            var result = SaveCodec.Read("CustomizeItRevisited v1\r\nFire House\tm_fireTruckCount\t12\r\n");
             Assert.Equal(SaveStatus.Changes, result.Status);
             Assert.True(result.Changes.TryGetChange("Fire House", "m_fireTruckCount", out var value));
             Assert.Equal(12m, value);
         }
 
         [Fact]
-        public void Saved_hotel_room_costs_out_of_order_are_damaged()
+        public void Saved_hotel_room_costs_out_of_order_are_kept_unapplied_not_damaged()
         {
-            var result = SaveCodec.Read("CustomizeItOverhaul v1\nHotel\tm_minRoomCost\t200\nHotel\tm_maxRoomCost\t100\n");
-            Assert.Equal(SaveStatus.Damaged, result.Status);
-            Assert.False(result.CanWrite);
+            var text = "CustomizeItRevisited v1\nHotel\tm_minRoomCost\t200\nHotel\tm_maxRoomCost\t100\n";
+            var result = SaveCodec.Read(text);
 
-            var ordered = SaveCodec.Read("CustomizeItOverhaul v1\nHotel\tm_minRoomCost\t40\nHotel\tm_maxRoomCost\t120\n");
+            Assert.Equal(SaveStatus.Changes, result.Status);
+            Assert.True(result.CanWrite);
+            Assert.Equal(0, result.Changes.TotalChanges);
+            Assert.Equal(2, result.UnappliedCount);
+            foreach (var entry in result.Unapplied)
+            {
+                Assert.Equal("Hotel", entry.Building);
+                Assert.Equal(UnappliedReason.HotelRoomCostsOutOfOrder, entry.Reason);
+            }
+            Assert.Contains("Hotel\tm_minRoomCost\t200\n", SaveCodec.Write(result));
+            Assert.Contains("Hotel\tm_maxRoomCost\t100\n", SaveCodec.Write(result));
+
+            var ordered = SaveCodec.Read("CustomizeItRevisited v1\nHotel\tm_minRoomCost\t40\nHotel\tm_maxRoomCost\t120\n");
             Assert.Equal(SaveStatus.Changes, ordered.Status);
+            Assert.Equal(0, ordered.UnappliedCount);
+        }
+
+        [Theory]
+        [InlineData("Fire House\tm_rooms\tabc", UnappliedReason.InvalidNumber, "abc")]
+        [InlineData("Fire House\tm_rooms\t12.5", UnappliedReason.NotWhole, "12.5")]
+        [InlineData("Fire House\tm_rooms\t5000", UnappliedReason.OutOfRange, "5000")]
+        [InlineData("Fire House\tm_useGroundWater\tmaybe", UnappliedReason.InvalidBoolean, "maybe")]
+        public void One_unusable_value_is_named_and_kept_while_the_rest_of_the_city_loads(
+            string badLine, UnappliedReason reason, string rawValue)
+        {
+            var text = "CustomizeItRevisited v1\n" + badLine + "\nFire House\tm_fireTruckCount\t12\n";
+            var result = SaveCodec.Read(text);
+
+            Assert.Equal(SaveStatus.Changes, result.Status);
+            Assert.True(result.CanWrite);
+            Assert.Equal(1, result.Changes.TotalChanges);
+            Assert.True(result.Changes.TryGetChange("Fire House", "m_fireTruckCount", out var trucks));
+            Assert.Equal(12m, trucks);
+            Assert.False(result.Changes.TryGetChange("Fire House", "m_rooms", out _));
+
+            Assert.Equal(1, result.UnappliedCount);
+            var entry = result.Unapplied[0];
+            Assert.Equal("Fire House", entry.Building);
+            Assert.Equal(badLine.Split('\t')[1], entry.Field);
+            Assert.Equal(rawValue, entry.Value);
+            Assert.Equal(reason, entry.Reason);
+
+            var written = SaveCodec.Write(result);
+            Assert.Contains(badLine + "\n", written);
+            var reread = SaveCodec.Read(written);
+            Assert.Equal(SaveStatus.Changes, reread.Status);
+            Assert.Equal(1, reread.Changes.TotalChanges);
+            Assert.Equal(1, reread.UnappliedCount);
+            Assert.Equal(reason, reread.Unapplied[0].Reason);
         }
 
         [Fact]
         public void Prune_removes_values_equal_to_the_original_and_keeps_missing_assets()
         {
-            var text = "CustomizeItOverhaul v1\n"
+            var text = "CustomizeItRevisited v1\n"
                 + "Fire House\tm_fireTruckCount\t10\n"
                 + "Missing Asset\tm_rooms\t80\n"
                 + "Unknown Building\tm_futureField\tkeep me\n";

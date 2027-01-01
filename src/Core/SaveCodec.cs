@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
-namespace CustomizeItOverhaul.Core
+namespace CustomizeItRevisited.Core
 {
     public enum SaveStatus
     {
@@ -15,6 +15,9 @@ namespace CustomizeItOverhaul.Core
 
     public sealed class SaveReadResult
     {
+        private static readonly IList<UnappliedValue> NoUnapplied =
+            new List<UnappliedValue>().AsReadOnly();
+
         private readonly CityChanges _changes;
 
         internal SaveReadResult(SaveStatus status, CityChanges changes, string error)
@@ -27,6 +30,13 @@ namespace CustomizeItOverhaul.Core
         public SaveStatus Status { get; private set; }
         public string Error { get; private set; }
         public bool CanWrite { get { return Status == SaveStatus.Changes || Status == SaveStatus.Empty; } }
+
+        public IList<UnappliedValue> Unapplied
+        {
+            get { return _changes != null ? _changes.Unapplied : NoUnapplied; }
+        }
+
+        public int UnappliedCount { get { return Unapplied.Count; } }
 
         public CityChanges Changes
         {
@@ -53,7 +63,7 @@ namespace CustomizeItOverhaul.Core
 
     public static class SaveCodec
     {
-        public const string FormatName = "CustomizeItOverhaul";
+        public const string FormatName = "CustomizeItRevisited";
         public const int FormatVersion = 1;
 
         private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
@@ -98,7 +108,7 @@ namespace CustomizeItOverhaul.Core
 
             string prefix = FormatName + " v";
             if (!header.StartsWith(prefix, StringComparison.Ordinal))
-                return Damaged("The first line does not name the CustomizeItOverhaul save format.");
+                return Damaged("The first line does not name the CustomizeItRevisited save format.");
 
             string versionText = header.Substring(prefix.Length);
             if (versionText.Length == 0 || !AllDigits(versionText))
@@ -120,6 +130,8 @@ namespace CustomizeItOverhaul.Core
                     version.ToString(CultureInfo.InvariantCulture) + ".");
 
             var city = new CityChanges();
+            var parsed = new List<ParsedValue>();
+            var seen = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             string body = newline < 0 ? string.Empty : text.Substring(newline + 1);
             string[] lines = body.Split('\n');
             int count = lines.Length;
@@ -153,7 +165,13 @@ namespace CustomizeItOverhaul.Core
                     return Damaged("Line " + lineNumber.ToString(CultureInfo.InvariantCulture) +
                         " has an empty building, field or value.");
 
-                if (ContainsKey(city, building, field))
+                HashSet<string> fields;
+                if (!seen.TryGetValue(building, out fields))
+                {
+                    fields = new HashSet<string>(StringComparer.Ordinal);
+                    seen.Add(building, fields);
+                }
+                if (!fields.Add(field))
                     return Damaged("Line " + lineNumber.ToString(CultureInfo.InvariantCulture) +
                         " repeats a building and field.");
 
@@ -162,10 +180,10 @@ namespace CustomizeItOverhaul.Core
                 {
                     decimal value;
                     ParseError error;
-                    if (!definition.TryParse(valueText, out value, out error))
-                        return Damaged("Line " + lineNumber.ToString(CultureInfo.InvariantCulture) +
-                            " has an invalid value for " + field + ".");
-                    city.AddLoadedKnown(building, field, value);
+                    if (definition.TryParse(valueText, out value, out error))
+                        parsed.Add(new ParsedValue(building, field, value, valueText));
+                    else
+                        city.AddLoadedUnusable(building, field, valueText, ReasonFor(error));
                 }
                 else
                 {
@@ -173,8 +191,12 @@ namespace CustomizeItOverhaul.Core
                 }
             }
 
-            if (!RoomCostsAreOrdered(city))
-                return Damaged("Saved hotel room costs are out of order.");
+            MarkUnorderedRoomCosts(city, parsed);
+            foreach (var entry in parsed)
+            {
+                if (!entry.Unusable)
+                    city.AddLoadedKnown(entry.Building, entry.Field, entry.Value);
+            }
 
             return new SaveReadResult(SaveStatus.Changes, city, null);
         }
@@ -234,27 +256,41 @@ namespace CustomizeItOverhaul.Core
             return true;
         }
 
-        private static bool ContainsKey(CityChanges city, string building, string field)
+        private static UnappliedReason ReasonFor(ParseError error)
         {
-            Dictionary<string, decimal> known;
-            if (city.Known.TryGetValue(building, out known) && known.ContainsKey(field))
-                return true;
-
-            Dictionary<string, string> unknown;
-            return city.Unknown.TryGetValue(building, out unknown) && unknown.ContainsKey(field);
+            switch (error)
+            {
+                case ParseError.NotWhole: return UnappliedReason.NotWhole;
+                case ParseError.OutOfRange: return UnappliedReason.OutOfRange;
+                case ParseError.InvalidBoolean: return UnappliedReason.InvalidBoolean;
+                default: return UnappliedReason.InvalidNumber;
+            }
         }
 
-        private static bool RoomCostsAreOrdered(CityChanges city)
+        private static void MarkUnorderedRoomCosts(CityChanges city, List<ParsedValue> parsed)
         {
-            foreach (var building in city.Known.Values)
+            var minCosts = new Dictionary<string, ParsedValue>(StringComparer.Ordinal);
+            var maxCosts = new Dictionary<string, ParsedValue>(StringComparer.Ordinal);
+            foreach (var entry in parsed)
             {
-                decimal minCost, maxCost;
-                if (building.TryGetValue("m_minRoomCost", out minCost) &&
-                    building.TryGetValue("m_maxRoomCost", out maxCost) &&
-                    minCost > maxCost)
-                    return false;
+                if (entry.Field == "m_minRoomCost")
+                    minCosts[entry.Building] = entry;
+                else if (entry.Field == "m_maxRoomCost")
+                    maxCosts[entry.Building] = entry;
             }
-            return true;
+
+            foreach (var pair in minCosts)
+            {
+                ParsedValue max;
+                if (!maxCosts.TryGetValue(pair.Key, out max) || pair.Value.Value <= max.Value)
+                    continue;
+                pair.Value.Unusable = true;
+                max.Unusable = true;
+                city.AddLoadedUnusable(pair.Key, pair.Value.Field, pair.Value.RawValue,
+                    UnappliedReason.HotelRoomCostsOutOfOrder);
+                city.AddLoadedUnusable(pair.Key, max.Field, max.RawValue,
+                    UnappliedReason.HotelRoomCostsOutOfOrder);
+            }
         }
 
         private static int CompareEntries(Entry left, Entry right)
@@ -324,6 +360,23 @@ namespace CustomizeItOverhaul.Core
             public readonly string Field;
             public readonly string Value;
             public readonly bool Raw;
+        }
+
+        private sealed class ParsedValue
+        {
+            public ParsedValue(string building, string field, decimal value, string rawValue)
+            {
+                Building = building;
+                Field = field;
+                Value = value;
+                RawValue = rawValue;
+            }
+
+            public readonly string Building;
+            public readonly string Field;
+            public readonly decimal Value;
+            public readonly string RawValue;
+            public bool Unusable;
         }
     }
 }

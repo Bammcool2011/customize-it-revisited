@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CustomizeItOverhaul.Core
+namespace CustomizeItRevisited.Core
 {
     public delegate bool OriginalLookup(string building, string field, out decimal value);
 
@@ -86,6 +86,31 @@ namespace CustomizeItOverhaul.Core
         public bool Success { get { return Outcome == MultiplyOutcome.Applied; } }
     }
 
+    public enum UnappliedReason
+    {
+        InvalidNumber,
+        NotWhole,
+        OutOfRange,
+        InvalidBoolean,
+        HotelRoomCostsOutOfOrder
+    }
+
+    public sealed class UnappliedValue
+    {
+        internal UnappliedValue(string building, string field, string value, UnappliedReason reason)
+        {
+            Building = building;
+            Field = field;
+            Value = value;
+            Reason = reason;
+        }
+
+        public string Building { get; private set; }
+        public string Field { get; private set; }
+        public string Value { get; private set; }
+        public UnappliedReason Reason { get; private set; }
+    }
+
     public sealed class CityChanges
     {
         private const string MinRoomCostField = "m_minRoomCost";
@@ -100,8 +125,13 @@ namespace CustomizeItOverhaul.Core
         private readonly List<Dictionary<string, Dictionary<string, decimal>>> _undo =
             new List<Dictionary<string, Dictionary<string, decimal>>>();
 
+        private readonly List<UnappliedValue> _unapplied = new List<UnappliedValue>();
+
         internal Dictionary<string, Dictionary<string, decimal>> Known { get { return _changes; } }
         internal Dictionary<string, Dictionary<string, string>> Unknown { get { return _unknown; } }
+
+        public IList<UnappliedValue> Unapplied { get { return _unapplied.AsReadOnly(); } }
+        public int UnappliedCount { get { return _unapplied.Count; } }
 
         public int TotalChanges
         {
@@ -429,6 +459,12 @@ namespace CustomizeItOverhaul.Core
             fields.Add(field, rawValue);
         }
 
+        internal void AddLoadedUnusable(string building, string field, string rawValue, UnappliedReason reason)
+        {
+            AddLoadedUnknown(building, field, rawValue);
+            _unapplied.Add(new UnappliedValue(building, field, rawValue, reason));
+        }
+
         private static SetOutcome OutcomeFor(ParseError error)
         {
             switch (error)
@@ -499,6 +535,8 @@ namespace CustomizeItOverhaul.Core
         private static decimal MultiplyValue(decimal current, decimal original, decimal factor,
             ValueDefinition definition)
         {
+            decimal low = factor > 1m ? definition.Min : Math.Min(definition.Min, current);
+            decimal high = factor > 1m ? Math.Max(definition.Max, current) : definition.Max;
             decimal product;
             try
             {
@@ -506,23 +544,28 @@ namespace CustomizeItOverhaul.Core
             }
             catch (OverflowException)
             {
-                return current < 0m ? definition.Min : definition.Max;
+                return current < 0m ? low : high;
             }
 
             if (definition.Kind == ValueKind.Whole)
                 product = Math.Round(product, 0, MidpointRounding.AwayFromZero);
 
+            if (factor > 1m && product < current)
+                return current;
+            if (factor < 1m && product > current)
+                return current;
             if (product == original)
                 return original;
-            if (product < definition.Min)
-                return definition.Min;
-            if (product > definition.Max)
-                return definition.Max;
+            if (product < low)
+                return low;
+            if (product > high)
+                return high;
             return product;
         }
 
         private void SetStored(string building, string field, decimal value)
         {
+            RemoveUnusable(building, field);
             Dictionary<string, decimal> fields;
             if (!_changes.TryGetValue(building, out fields))
             {
@@ -530,6 +573,20 @@ namespace CustomizeItOverhaul.Core
                 _changes.Add(building, fields);
             }
             fields[field] = value;
+        }
+
+        private void RemoveUnusable(string building, string field)
+        {
+            Dictionary<string, string> rawFields;
+            if (_unknown.TryGetValue(building, out rawFields) && rawFields.Remove(field) &&
+                rawFields.Count == 0)
+                _unknown.Remove(building);
+
+            for (int i = _unapplied.Count - 1; i >= 0; i--)
+            {
+                if (_unapplied[i].Building == building && _unapplied[i].Field == field)
+                    _unapplied.RemoveAt(i);
+            }
         }
 
         private void RemoveStored(string building, string field)

@@ -1,4 +1,4 @@
-# Spec
+# Customize It Revisited
 
 ## What a player can do
 

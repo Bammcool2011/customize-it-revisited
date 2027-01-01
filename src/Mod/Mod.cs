@@ -1,12 +1,12 @@
 using ICities;
 
-namespace CustomizeItOverhaul
+namespace CustomizeItRevisited
 {
     public class Mod : IUserMod
     {
         public string Name
         {
-            get { return "Customize It Overhaul"; }
+            get { return "Customize It Revisited"; }
         }
 
         public string Description

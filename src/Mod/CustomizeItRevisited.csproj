@@ -3,8 +3,8 @@
   <PropertyGroup>
     <TargetFramework>net35</TargetFramework>
     <LangVersion>latest</LangVersion>
-    <AssemblyName>CustomizeItOverhaul</AssemblyName>
-    <RootNamespace>CustomizeItOverhaul</RootNamespace>
+    <AssemblyName>CustomizeItRevisited</AssemblyName>
+    <RootNamespace>CustomizeItRevisited</RootNamespace>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
   </PropertyGroup>

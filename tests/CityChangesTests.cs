@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
-using CustomizeItOverhaul.Core;
+using CustomizeItRevisited.Core;
 using Xunit;
 
-namespace CustomizeItOverhaul.Tests
+namespace CustomizeItRevisited.Tests
 {
     public class CityChangesTests
     {
@@ -420,7 +420,10 @@ namespace CustomizeItOverhaul.Tests
             Assert.Equal(150m, acc);
             Assert.True(city.TryGetChange("Fire Station", "m_fireTruckCount", out var rounded));
             Assert.Equal(8m, rounded);
-            Assert.False(city.TryGetChange("Fire Station", "m_fireDepartmentRadius", out _));
+            Assert.True(city.TryGetChange("Fire Station", "m_fireDepartmentRadius", out var stationRadius));
+            Assert.Equal(50000m, stationRadius);
+            Assert.True(city.TryGetChange("Fire House", "m_fireDepartmentRadius", out var houseRadius));
+            Assert.Equal(750m, houseRadius);
             Assert.False(city.TryGetChange("Fire Station", "m_fireDepartmentAccumulation", out _));
 
             Assert.True(city.Undo());
@@ -435,10 +438,74 @@ namespace CustomizeItOverhaul.Tests
             var city = new CityChanges();
             city.Set("Fire Station", "m_fireDepartmentRadius", "40000", Lookup(originals));
 
-            city.Multiply(new[] { "Fire Station" }, ValueCategory.AreaEffects, "2", Lookup(originals));
+            city.Multiply(new[] { "Fire Station" }, ValueCategory.Service, "2", Lookup(originals));
 
             Assert.True(city.TryGetChange("Fire Station", "m_fireDepartmentRadius", out var clamped));
             Assert.Equal(50000m, clamped);
+        }
+
+        [Fact]
+        public void Multiply_never_lowers_an_original_above_the_range_when_raising_it()
+        {
+            var originals = new Originals()
+                .Add("Hospital", "m_patientCapacity", 6000m)
+                .Add("Hospital", "m_rooms", 0m)
+                .Add("Hospital", "m_visitorCount", 6000m);
+            var city = new CityChanges();
+
+            var result = city.Multiply(new[] { "Hospital" }, ValueCategory.Service, "1.5", Lookup(originals));
+
+            Assert.True(result.Success);
+            Assert.Equal(0, result.FieldsChanged);
+            Assert.Equal(0, result.BuildingsChanged);
+            Assert.Equal(0, city.TotalChanges);
+            Assert.False(city.CanUndo);
+            Assert.Equal(6000m, city.GetCurrent("Hospital", "m_patientCapacity", 6000m));
+            Assert.Equal(6000m, city.GetCurrent("Hospital", "m_visitorCount", 6000m));
+        }
+
+        [Fact]
+        public void Multiply_moves_every_non_bool_field_only_in_the_factor_direction()
+        {
+            var factors = new[] { "2", "0.5", "1" };
+            foreach (var definition in Catalog.All)
+            {
+                if (definition.IsBool)
+                    continue;
+
+                var originals = new List<decimal>
+                {
+                    definition.Min, definition.Max, Math.Max(0m, definition.Min) + 1m,
+                    definition.Max + 1000m, Math.Min(0m, definition.Min) - 1000m,
+                    definition.Min == 0m ? 0m : Math.Max(definition.Min - 1m, -1000000m),
+                };
+                foreach (var original in originals)
+                {
+                    foreach (var factorText in factors)
+                    {
+                        decimal factor;
+                        Assert.True(Numbers.TryParse(factorText, out factor));
+                        decimal current = original;
+                        var city = new CityChanges();
+                        var lookup = new Originals().Add("B", definition.Field, original);
+
+                        city.Multiply(new[] { "B" }, ValueCategory.Service, factorText, Lookup(lookup));
+                        city.Multiply(new[] { "B" }, ValueCategory.Workers, factorText, Lookup(lookup));
+                        city.Multiply(new[] { "B" }, ValueCategory.Costs, factorText, Lookup(lookup));
+                        city.Multiply(new[] { "B" }, ValueCategory.Utilities, factorText, Lookup(lookup));
+                        city.Multiply(new[] { "B" }, ValueCategory.AreaEffects, factorText, Lookup(lookup));
+
+                        decimal result = city.GetCurrent("B", definition.Field, original);
+                        string context = definition.Field + " original=" + original + " factor=" + factorText;
+                        if (factor > 1m)
+                            Assert.True(result >= current, context + " lowered to " + result);
+                        else if (factor < 1m)
+                            Assert.True(result <= current, context + " raised to " + result);
+                        Assert.True(result >= definition.Min || result == original, context + " below Min");
+                        Assert.True(result <= definition.Max || result == original, context + " above Max");
+                    }
+                }
+            }
         }
 
         [Fact]
