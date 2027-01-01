@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net35</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>CustomizeItOverhaul</AssemblyName>
+    <RootNamespace>CustomizeItOverhaul</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="../Core/**/*.cs" Link="Core/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net35" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(CS_MANAGED)/Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="ColossalManaged">
+      <HintPath>$(CS_MANAGED)/ColossalManaged.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="ICities">
+      <HintPath>$(CS_MANAGED)/ICities.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(CS_MANAGED)/UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(CS_MANAGED)/UnityEngine.UI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="CheckCsManagedSet" BeforeTargets="BeforeBuild" Condition="'$(CS_MANAGED)' == ''">
+    <Error Text="CS_MANAGED is not set. Set CS_MANAGED to the folder that holds the game's managed DLLs (Assembly-CSharp.dll, ColossalManaged.dll, ICities.dll, UnityEngine.dll, UnityEngine.UI.dll)." />
+  </Target>
+
+  <Target Name="CheckCsManagedFiles" BeforeTargets="BeforeBuild" Condition="'$(CS_MANAGED)' != ''">
+    <Error Condition="!Exists('$(CS_MANAGED)/Assembly-CSharp.dll')" Text="CS_MANAGED ('$(CS_MANAGED)') does not contain the game's managed DLLs." />
+    <Error Condition="!Exists('$(CS_MANAGED)/ICities.dll')" Text="CS_MANAGED ('$(CS_MANAGED)') does not contain ICities.dll." />
+  </Target>
+
+</Project>
