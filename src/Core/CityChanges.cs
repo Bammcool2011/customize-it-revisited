@@ -95,6 +95,20 @@ namespace CustomizeItRevisited.Core
         HotelRoomCostsOutOfOrder
     }
 
+    public sealed class HotelRoomPrice
+    {
+        public HotelRoomPrice(int buildingId, string building, int price)
+        {
+            BuildingId = buildingId;
+            Building = building;
+            Price = price;
+        }
+
+        public int BuildingId { get; private set; }
+        public string Building { get; private set; }
+        public int Price { get; private set; }
+    }
+
     public sealed class UnappliedValue
     {
         internal UnappliedValue(string building, string field, string value, UnappliedReason reason)
@@ -126,12 +140,25 @@ namespace CustomizeItRevisited.Core
             new List<Dictionary<string, Dictionary<string, decimal>>>();
 
         private readonly List<UnappliedValue> _unapplied = new List<UnappliedValue>();
+        private readonly List<HotelRoomPrice> _hotelPrices = new List<HotelRoomPrice>();
 
         internal Dictionary<string, Dictionary<string, decimal>> Known { get { return _changes; } }
         internal Dictionary<string, Dictionary<string, string>> Unknown { get { return _unknown; } }
 
         public IList<UnappliedValue> Unapplied { get { return _unapplied.AsReadOnly(); } }
         public int UnappliedCount { get { return _unapplied.Count; } }
+        public IList<HotelRoomPrice> HotelRoomPrices { get { return _hotelPrices.AsReadOnly(); } }
+
+        public int UnknownCount
+        {
+            get
+            {
+                int count = 0;
+                foreach (var fields in _unknown.Values)
+                    count += fields.Count;
+                return count;
+            }
+        }
 
         public int TotalChanges
         {
@@ -145,6 +172,21 @@ namespace CustomizeItRevisited.Core
         }
 
         public bool CanUndo { get { return _undo.Count > 0; } }
+
+        public IList<string> ChangedBuildings
+        {
+            get
+            {
+                var names = new List<string>();
+                foreach (var building in _changes)
+                {
+                    if (building.Value.Count > 0)
+                        names.Add(building.Key);
+                }
+                names.Sort(StringComparer.Ordinal);
+                return names;
+            }
+        }
 
         public int ChangedFieldCount(string building)
         {
@@ -463,6 +505,23 @@ namespace CustomizeItRevisited.Core
         {
             AddLoadedUnknown(building, field, rawValue);
             _unapplied.Add(new UnappliedValue(building, field, rawValue, reason));
+        }
+
+        internal void AddLoadedHotelPrice(HotelRoomPrice price)
+        {
+            _hotelPrices.Add(price);
+        }
+
+        internal void ReplaceHotelPrices(IList<HotelRoomPrice> prices)
+        {
+            _hotelPrices.Clear();
+            if (prices == null)
+                return;
+            foreach (var price in prices)
+            {
+                if (price != null)
+                    _hotelPrices.Add(price);
+            }
         }
 
         private static SetOutcome OutcomeFor(ParseError error)

@@ -17,6 +17,8 @@ namespace CustomizeItRevisited.Core
     {
         private static readonly IList<UnappliedValue> NoUnapplied =
             new List<UnappliedValue>().AsReadOnly();
+        private static readonly IList<HotelRoomPrice> NoHotelPrices =
+            new List<HotelRoomPrice>().AsReadOnly();
 
         private readonly CityChanges _changes;
 
@@ -37,6 +39,11 @@ namespace CustomizeItRevisited.Core
         }
 
         public int UnappliedCount { get { return Unapplied.Count; } }
+
+        public IList<HotelRoomPrice> HotelPrices
+        {
+            get { return _changes != null ? _changes.HotelRoomPrices : NoHotelPrices; }
+        }
 
         public CityChanges Changes
         {
@@ -64,7 +71,8 @@ namespace CustomizeItRevisited.Core
     public static class SaveCodec
     {
         public const string FormatName = "CustomizeItRevisited";
-        public const int FormatVersion = 1;
+        public const int FormatVersion = 2;
+        private const string HotelRecord = "~hotel";
 
         private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
         private static readonly UTF8Encoding PlainUtf8 = new UTF8Encoding(false);
@@ -132,6 +140,7 @@ namespace CustomizeItRevisited.Core
             var city = new CityChanges();
             var parsed = new List<ParsedValue>();
             var seen = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var hotelIds = new HashSet<int>();
             string body = newline < 0 ? string.Empty : text.Substring(newline + 1);
             string[] lines = body.Split('\n');
             int count = lines.Length;
@@ -150,7 +159,36 @@ namespace CustomizeItRevisited.Core
 
                 int firstTab = line.IndexOf('\t');
                 int secondTab = firstTab < 0 ? -1 : line.IndexOf('\t', firstTab + 1);
-                if (firstTab < 0 || secondTab < 0 || line.IndexOf('\t', secondTab + 1) >= 0)
+                int thirdTab = secondTab < 0 ? -1 : line.IndexOf('\t', secondTab + 1);
+                int fourthTab = thirdTab < 0 ? -1 : line.IndexOf('\t', thirdTab + 1);
+
+                if (firstTab >= 0 && secondTab >= 0 && thirdTab >= 0 && fourthTab < 0 &&
+                    line.Substring(0, firstTab) == HotelRecord)
+                {
+                    string idText = line.Substring(firstTab + 1, secondTab - firstTab - 1);
+                    string hotelName;
+                    if (!TryUnescape(line.Substring(secondTab + 1, thirdTab - secondTab - 1), out hotelName) ||
+                        hotelName.Length == 0 || !AllDigits(idText) ||
+                        !AllDigits(line.Substring(thirdTab + 1)))
+                        return Damaged("Line " + lineNumber.ToString(CultureInfo.InvariantCulture) +
+                            " is not a valid hotel record.");
+
+                    int buildingId, price;
+                    if (!int.TryParse(idText, NumberStyles.None, CultureInfo.InvariantCulture, out buildingId) ||
+                        !int.TryParse(line.Substring(thirdTab + 1), NumberStyles.None,
+                            CultureInfo.InvariantCulture, out price) ||
+                        buildingId < 0 || buildingId > ushort.MaxValue ||
+                        price < 0 || price > ushort.MaxValue)
+                        return Damaged("Line " + lineNumber.ToString(CultureInfo.InvariantCulture) +
+                            " has a hotel building id or price outside its range.");
+                    if (!hotelIds.Add(buildingId))
+                        return Damaged("Line " + lineNumber.ToString(CultureInfo.InvariantCulture) +
+                            " repeats a saved hotel building.");
+                    city.AddLoadedHotelPrice(new HotelRoomPrice(buildingId, hotelName, price));
+                    continue;
+                }
+
+                if (firstTab < 0 || secondTab < 0 || thirdTab >= 0)
                     return Damaged("Line " + lineNumber.ToString(CultureInfo.InvariantCulture) +
                         " does not have building, field and value.");
 
@@ -226,6 +264,9 @@ namespace CustomizeItRevisited.Core
             }
             entries.Sort(CompareEntries);
 
+            var hotels = new List<HotelRoomPrice>(city.HotelRoomPrices);
+            hotels.Sort(CompareHotelPrices);
+
             var builder = new StringBuilder();
             builder.Append(FormatName).Append(" v")
                 .Append(FormatVersion.ToString(CultureInfo.InvariantCulture)).Append('\n');
@@ -234,6 +275,13 @@ namespace CustomizeItRevisited.Core
                 builder.Append(Escape(entry.Building)).Append('\t')
                     .Append(Escape(entry.Field)).Append('\t')
                     .Append(entry.Raw ? Escape(entry.Value) : entry.Value).Append('\n');
+            }
+            foreach (var hotel in hotels)
+            {
+                builder.Append(HotelRecord).Append('\t')
+                    .Append(hotel.BuildingId.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                    .Append(Escape(hotel.Building)).Append('\t')
+                    .Append(hotel.Price.ToString(CultureInfo.InvariantCulture)).Append('\n');
             }
             return builder.ToString();
         }
@@ -297,6 +345,12 @@ namespace CustomizeItRevisited.Core
         {
             int byBuilding = string.CompareOrdinal(left.Building, right.Building);
             return byBuilding != 0 ? byBuilding : string.CompareOrdinal(left.Field, right.Field);
+        }
+
+        private static int CompareHotelPrices(HotelRoomPrice left, HotelRoomPrice right)
+        {
+            int byId = left.BuildingId.CompareTo(right.BuildingId);
+            return byId != 0 ? byId : string.CompareOrdinal(left.Building, right.Building);
         }
 
         private static string Escape(string value)
