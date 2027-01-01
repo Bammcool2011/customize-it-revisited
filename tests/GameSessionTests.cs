@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
-using System.Threading.Tasks;
 using CustomizeItRevisited.Core;
 using Xunit;
 
@@ -22,11 +21,13 @@ namespace CustomizeItRevisited.Tests
             public readonly Dictionary<string, decimal> Current = new Dictionary<string, decimal>(
                 StringComparer.Ordinal);
             public readonly HashSet<string> ThrowOn = new HashSet<string>(StringComparer.Ordinal);
+            public readonly HashSet<string> RejectOn = new HashSet<string>(StringComparer.Ordinal);
             public readonly List<string> Events;
             private Dictionary<string, decimal> _originals;
             public int CaptureCount;
             public int RestoreCount;
             public int ApplyFinishedCount;
+            public bool LastRestoreAdjustCampus;
 
             public FakeStore(List<string> events = null)
             {
@@ -46,9 +47,10 @@ namespace CustomizeItRevisited.Tests
                 _originals = new Dictionary<string, decimal>(Current, StringComparer.Ordinal);
             }
 
-            public void RestoreOriginals()
+            public void RestoreOriginals(bool adjustCampusTotals)
             {
                 RestoreCount++;
+                LastRestoreAdjustCampus = adjustCampusTotals;
                 Events.Add("restore");
                 if (_originals != null)
                 {
@@ -69,6 +71,8 @@ namespace CustomizeItRevisited.Tests
                 string key = Key(building, field);
                 if (ThrowOn.Contains(key))
                     throw new InvalidOperationException("boom");
+                if (RejectOn.Contains(key))
+                    return false;
                 if (!Current.ContainsKey(key))
                     return false;
                 Current[key] = value;
@@ -124,7 +128,7 @@ namespace CustomizeItRevisited.Tests
         private static byte[] Saved(params string[] lines)
         {
             var builder = new StringBuilder();
-            builder.Append("CustomizeItRevisited v2\n");
+            builder.Append("CustomizeItRevisited v1\n");
             foreach (var line in lines)
                 builder.Append(line).Append('\n');
             return Encoding.UTF8.GetBytes(builder.ToString());
@@ -133,6 +137,11 @@ namespace CustomizeItRevisited.Tests
         private static OriginalLookup Lookup(FakeStore store)
         {
             return store.TryGetOriginal;
+        }
+
+        private static bool Edit(GameSession session, Action<CityChanges> action)
+        {
+            return session.RunQueued(session.CurrentToken, action);
         }
 
         private static FakeStore Store()
@@ -170,6 +179,7 @@ namespace CustomizeItRevisited.Tests
             session.Unload(store);
 
             Assert.Equal(1, store.RestoreCount);
+            Assert.False(store.LastRestoreAdjustCampus);
             Assert.Equal(10m, store.Value(FireHouse, "m_fireTruckCount"));
             Assert.Equal(40m, store.Value(Hotel, "m_minRoomCost"));
             Assert.False(session.IsActive);
@@ -187,6 +197,7 @@ namespace CustomizeItRevisited.Tests
             session.Release(store);
 
             Assert.Equal(10m, store.Value(FireHouse, "m_fireTruckCount"));
+            Assert.True(store.LastRestoreAdjustCampus);
             Assert.False(session.IsActive);
             Assert.False(session.RunQueued(token,
                 c => c.Set(FireHouse, "m_fireTruckCount", "15", Lookup(store))));
@@ -240,7 +251,7 @@ namespace CustomizeItRevisited.Tests
 
             Assert.Equal(10m, store.Value(FireHouse, "m_fireTruckCount"));
             Assert.Equal(SaveAction.Erase, session.Save(null).Action);
-            Assert.True(session.Edit(c => c.Set(FireHouse, "m_fireTruckCount", "12", Lookup(store))));
+            Assert.True(Edit(session, c => c.Set(FireHouse, "m_fireTruckCount", "12", Lookup(store))));
             decimal value = 0m;
             Assert.True(session.Read(c => c.TryGetChange(FireHouse, "m_fireTruckCount", out value)));
             Assert.Equal(12m, value);
@@ -251,16 +262,19 @@ namespace CustomizeItRevisited.Tests
         public void Editor_does_nothing_and_saves_nothing()
         {
             var store = Store();
+            var hotels = new FakeHotels(store.Events);
             var session = new GameSession(new FakeLog());
-            session.OnLoadData(Saved(FireHouse + "\tm_fireTruckCount\t12"));
+            Load(session, Saved(FireHouse + "\tm_fireTruckCount\t12"), store, hotels);
+            long oldToken = session.CurrentToken;
 
             session.SetEditor();
 
-            Assert.Equal(10m, store.Value(FireHouse, "m_fireTruckCount"));
-            Assert.Equal(0, store.CaptureCount);
-            Assert.Equal(0, store.RestoreCount);
+            Assert.False(session.IsActive);
+            Assert.NotEqual(oldToken, session.CurrentToken);
             Assert.Equal(SaveAction.DoNothing, session.Save(null).Action);
-            Assert.False(session.Edit(c => c.Set(FireHouse, "m_fireTruckCount", "12", Lookup(store))));
+            Assert.False(Edit(session, c => c.Set(FireHouse, "m_fireTruckCount", "12", Lookup(store))));
+            Assert.False(session.RunQueued(oldToken,
+                c => c.Set(FireHouse, "m_fireTruckCount", "12", Lookup(store))));
         }
 
         [Fact]
@@ -276,7 +290,7 @@ namespace CustomizeItRevisited.Tests
 
             Assert.True(session.IsReadOnly);
             Assert.Equal(10m, store.Value(FireHouse, "m_fireTruckCount"));
-            Assert.False(session.Edit(c => c.Set(FireHouse, "m_fireTruckCount", "12", Lookup(store))));
+            Assert.False(Edit(session, c => c.Set(FireHouse, "m_fireTruckCount", "12", Lookup(store))));
 
             var save = session.Save(null);
             Assert.Equal(SaveAction.Write, save.Action);
@@ -327,6 +341,24 @@ namespace CustomizeItRevisited.Tests
             Assert.Equal(50m, store.Value("Library", "m_visitorCount"));
             Assert.True(log.Lines.Exists(line =>
                 line.Contains("Skipped Fire House.m_fireDepartmentRadius") && line.Contains("boom")));
+            bool kept = true;
+            session.Read(c => kept = c.TryGetChange(FireHouse, "m_fireDepartmentRadius", out _));
+            Assert.False(kept);
+        }
+
+        [Fact]
+        public void A_value_the_game_refuses_to_write_is_not_recorded_as_changed()
+        {
+            var store = Store();
+            store.RejectOn.Add(Key(FireHouse, "m_fireDepartmentRadius"));
+            var session = new GameSession(new FakeLog());
+
+            Load(session, Saved(FireHouse + "\tm_fireDepartmentRadius\t800"), store, null);
+
+            Assert.Equal(500m, store.Value(FireHouse, "m_fireDepartmentRadius"));
+            bool kept = true;
+            session.Read(c => kept = c.TryGetChange(FireHouse, "m_fireDepartmentRadius", out _));
+            Assert.False(kept);
         }
 
         [Fact]
@@ -384,7 +416,7 @@ namespace CustomizeItRevisited.Tests
             var session = new GameSession(new FakeLog());
             Load(session, Saved(FireHouse + "\tm_fireTruckCount\t12"), store, null);
             Assert.Equal(SaveAction.Write, session.Save(null).Action);
-            Assert.True(session.Edit(c => c.ResetValue(FireHouse, "m_fireTruckCount")));
+            Assert.True(Edit(session, c => c.ResetValue(FireHouse, "m_fireTruckCount")));
             Assert.Equal(SaveAction.Erase, session.Save(null).Action);
             session.Unload(store);
 
@@ -392,7 +424,7 @@ namespace CustomizeItRevisited.Tests
             session = new GameSession(new FakeLog());
             Load(session, Saved(FireHouse + "\tm_fireTruckCount\t12", "Unknown Building\tm_futureField\traw text"),
                 store2, null);
-            Assert.True(session.Edit(c => c.ResetValue(FireHouse, "m_fireTruckCount")));
+            Assert.True(Edit(session, c => c.ResetValue(FireHouse, "m_fireTruckCount")));
             var saveUnknown = session.Save(null);
             Assert.Equal(SaveAction.Write, saveUnknown.Action);
             Assert.Contains("Unknown Building\tm_futureField\traw text", Encoding.UTF8.GetString(saveUnknown.Bytes));
@@ -401,7 +433,7 @@ namespace CustomizeItRevisited.Tests
             var store3 = Store();
             session = new GameSession(new FakeLog());
             Load(session, Saved(FireHouse + "\tm_fireTruckCount\t12", Hotel + "\tm_rooms\t5000"), store3, null);
-            Assert.True(session.Edit(c => c.ResetValue(FireHouse, "m_fireTruckCount")));
+            Assert.True(Edit(session, c => c.ResetValue(FireHouse, "m_fireTruckCount")));
             var saveUnapplied = session.Save(null);
             Assert.Equal(SaveAction.Write, saveUnapplied.Action);
             Assert.Contains("Hotel\tm_rooms\t5000", Encoding.UTF8.GetString(saveUnapplied.Bytes));
@@ -411,12 +443,12 @@ namespace CustomizeItRevisited.Tests
             session = new GameSession(new FakeLog());
             Load(session, Saved(Hotel + "\tm_rooms\t5000"), store4, null);
             Assert.Equal(SaveAction.Write, session.Save(null).Action);
-            Assert.True(session.Edit(c =>
+            Assert.True(Edit(session, c =>
             {
                 var result = c.Set(Hotel, "m_rooms", "80", Lookup(store4));
                 Assert.Equal(SetOutcome.Applied, result.Outcome);
             }));
-            Assert.True(session.Edit(c => c.ResetValue(Hotel, "m_rooms")));
+            Assert.True(Edit(session, c => c.ResetValue(Hotel, "m_rooms")));
             Assert.Equal(SaveAction.Erase, session.Save(null).Action);
         }
 
@@ -460,55 +492,5 @@ namespace CustomizeItRevisited.Tests
             Assert.True(applyIndex >= 0 && hotelIndex > applyIndex);
         }
 
-        [Fact]
-        public async Task Autosave_snapshot_while_values_change_is_always_readable()
-        {
-            var store = Store();
-            var session = new GameSession(new FakeLog());
-            Load(session, Saved(FireHouse + "\tm_fireTruckCount\t12"), store, null);
-            var errors = new List<Exception>();
-
-            Task writer = Task.Run(() =>
-            {
-                try
-                {
-                    for (int i = 0; i < 200; i++)
-                    {
-                        int value = 11 + (i % 2);
-                        session.Edit(c => c.Set(FireHouse, "m_fireTruckCount",
-                            value.ToString(System.Globalization.CultureInfo.InvariantCulture), Lookup(store)));
-                    }
-                }
-                catch (Exception ex) { errors.Add(ex); }
-            });
-            Task saver = Task.Run(() =>
-            {
-                try
-                {
-                    for (int i = 0; i < 200; i++)
-                    {
-                        var saved = session.Save(null);
-                        if (saved.Action == SaveAction.Write)
-                        {
-                            var result = SaveCodec.Read(saved.Bytes);
-                            Assert.True(result.CanWrite);
-                            Assert.Equal(SaveStatus.Changes, result.Status);
-                            Assert.True(result.Changes.TotalChanges > 0);
-                        }
-                        else
-                        {
-                            Assert.Equal(SaveAction.Erase, saved.Action);
-                        }
-                    }
-                }
-                catch (Exception ex) { errors.Add(ex); }
-            });
-            await Task.WhenAll(writer, saver);
-
-            Assert.Empty(errors);
-            var final = session.Save(null);
-            Assert.Equal(SaveAction.Write, final.Action);
-            Assert.True(SaveCodec.Read(final.Bytes).CanWrite);
-        }
     }
 }

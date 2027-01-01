@@ -7,6 +7,11 @@ namespace CustomizeItRevisited.Tests
 {
     public class CatalogTests
     {
+        private class AirportBuildingAI { }
+        private sealed class MainCampusBuildingAI { }
+        private sealed class OtherBuildingAI { }
+        private sealed class AirportSubBuildingAI : AirportBuildingAI { }
+
         // Every building value the original mod listed, with its original label.
         private static readonly string[][] OriginalValues =
         {
@@ -229,6 +234,7 @@ namespace CustomizeItRevisited.Tests
         {
             Assert.Equal(50000m, Catalog.Find("m_fireDepartmentRadius").Max);
             Assert.Equal(50000m, Catalog.Find("m_serviceRadius").Max);
+            Assert.Equal(6553500m, Catalog.Find("m_storageCapacity").Max);
             Assert.True(Catalog.Find("m_workPlaceCount0").Max >= 100m);
             Assert.True(Catalog.Find("m_workPlaceCount0").Min == 0m);
 
@@ -338,6 +344,27 @@ namespace CustomizeItRevisited.Tests
             var definition = Catalog.Find(field);
             Assert.True(definition != null, "Missing catalog row: " + field);
             Assert.Equal(ValueCategory.Service, definition.Category);
+        }
+
+        [Theory]
+        [InlineData("m_sightseeingAttractiveness")]
+        [InlineData("m_shoppingAttractiveness")]
+        [InlineData("m_businessAttractiveness")]
+        [InlineData("m_natureAttractiveness")]
+        public void Hotel_attractiveness_values_are_limited_to_the_games_range(string field)
+        {
+            Assert.Equal(0m, Catalog.Find(field).Min);
+            Assert.Equal(100m, Catalog.Find(field).Max);
+        }
+
+        [Fact]
+        public void Noise_radius_is_excluded_on_airports_and_main_campus_only()
+        {
+            Assert.True(Catalog.IsExcludedForClass("m_noiseRadius", typeof(AirportBuildingAI)));
+            Assert.True(Catalog.IsExcludedForClass("m_noiseRadius", typeof(AirportSubBuildingAI)));
+            Assert.True(Catalog.IsExcludedForClass("m_noiseRadius", typeof(MainCampusBuildingAI)));
+            Assert.False(Catalog.IsExcludedForClass("m_noiseRadius", typeof(OtherBuildingAI)));
+            Assert.False(Catalog.IsExcludedForClass("m_noiseAccumulation", typeof(AirportBuildingAI)));
         }
 
         [Theory]

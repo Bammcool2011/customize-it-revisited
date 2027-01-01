@@ -118,6 +118,8 @@ namespace CustomizeItRevisited.Tests
             Assert.NotNull(result.Definition);
             Assert.Equal(0m, result.Definition.Min);
             Assert.Equal(50000m, result.Definition.Max);
+            Assert.Equal(0m, result.Min);
+            Assert.Equal(50000m, result.Max);
             Assert.Equal(0, city.TotalChanges);
             Assert.False(city.CanUndo);
 
@@ -551,6 +553,21 @@ namespace CustomizeItRevisited.Tests
 
             Assert.True(city.TryGetChange("Fire House", "m_fireTruckCount", out var value));
             Assert.Equal(40m, value);
+        }
+
+        [Fact]
+        public void Multiply_of_a_factor_of_one_reports_the_values_it_left_alone()
+        {
+            var originals = FireHouse();
+            var city = new CityChanges();
+
+            var result = city.Multiply(new[] { "Fire House" }, ValueCategory.Service, "1",
+                Lookup(originals));
+
+            Assert.Equal(0, result.FieldsChanged);
+            Assert.Equal(0, result.BuildingsChanged);
+            Assert.True(result.Skipped > 0);
+            Assert.Equal(0, city.TotalChanges);
         }
 
         [Fact]

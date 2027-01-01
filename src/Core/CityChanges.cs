@@ -15,7 +15,8 @@ namespace CustomizeItRevisited.Core
         InvalidBoolean,
         UnknownField,
         NotOnBuilding,
-        RoomCostsOutOfOrder
+        RoomCostsOutOfOrder,
+        NoCity
     }
 
     public sealed class SetResult
@@ -25,11 +26,15 @@ namespace CustomizeItRevisited.Core
             Outcome = outcome;
             Definition = definition;
             ChangedState = changedState;
+            Min = definition == null ? 0m : definition.Min;
+            Max = definition == null ? 0m : definition.Max;
         }
 
         public SetOutcome Outcome { get; private set; }
         public ValueDefinition Definition { get; private set; }
         public bool ChangedState { get; private set; }
+        public decimal Min { get; private set; }
+        public decimal Max { get; private set; }
         public bool Success { get { return Outcome == SetOutcome.Applied || Outcome == SetOutcome.Unchanged; } }
     }
 
@@ -52,38 +57,59 @@ namespace CustomizeItRevisited.Core
     public sealed class PasteResult
     {
         internal PasteResult(int applied, int skipped, bool changedState)
+            : this(applied, skipped, changedState, false)
+        {
+        }
+
+        internal PasteResult(int applied, int skipped, bool changedState, bool noCity)
         {
             Applied = applied;
             Skipped = skipped;
             ChangedState = changedState;
+            NoCity = noCity;
         }
 
         public int Applied { get; private set; }
         public int Skipped { get; private set; }
         public bool ChangedState { get; private set; }
+        public bool NoCity { get; private set; }
+
+        internal static PasteResult Inactive(int skipped)
+        {
+            return new PasteResult(0, skipped, false, true);
+        }
     }
 
     public enum MultiplyOutcome
     {
         Applied,
-        InvalidFactor
+        InvalidFactor,
+        NoCity
     }
 
     public sealed class MultiplyResult
     {
-        internal MultiplyResult(MultiplyOutcome outcome, int buildingsChanged, int fieldsChanged, bool changedState)
+        internal MultiplyResult(MultiplyOutcome outcome, int buildingsChanged, int fieldsChanged,
+            int skipped, bool changedState)
         {
             Outcome = outcome;
             BuildingsChanged = buildingsChanged;
             FieldsChanged = fieldsChanged;
+            Skipped = skipped;
             ChangedState = changedState;
         }
 
         public MultiplyOutcome Outcome { get; private set; }
         public int BuildingsChanged { get; private set; }
         public int FieldsChanged { get; private set; }
+        public int Skipped { get; private set; }
         public bool ChangedState { get; private set; }
         public bool Success { get { return Outcome == MultiplyOutcome.Applied; } }
+
+        internal static MultiplyResult Inactive()
+        {
+            return new MultiplyResult(MultiplyOutcome.NoCity, 0, 0, 0, false);
+        }
     }
 
     public enum UnappliedReason
@@ -250,10 +276,14 @@ namespace CustomizeItRevisited.Core
             if (!definition.TryParseUnchecked(text, out value, out error))
                 return new SetResult(OutcomeFor(error), definition, false);
 
+            decimal held;
+            if (!FieldValues.TryNormalize(definition.Kind, value, out held))
+                return new SetResult(SetOutcome.InvalidNumber, definition, false);
+
             decimal stored;
             bool hasStored = TryGetChange(building, field, out stored);
 
-            if (value == original)
+            if (held == original)
             {
                 if (!hasStored)
                     return new SetResult(SetOutcome.Unchanged, definition, false);
@@ -344,7 +374,11 @@ namespace CustomizeItRevisited.Core
                 if (!originals(building, pair.Key, out original))
                     continue;
 
-                if (pair.Value == original)
+                decimal held;
+                if (!FieldValues.TryNormalize(definition.Kind, pair.Value, out held))
+                    continue;
+
+                if (held == original)
                 {
                     candidates.Add(new Candidate(definition, original, original));
                     continue;
@@ -400,11 +434,12 @@ namespace CustomizeItRevisited.Core
 
             decimal factor;
             if (!Numbers.TryParse(factorText, out factor) || factor < 0m)
-                return new MultiplyResult(MultiplyOutcome.InvalidFactor, 0, 0, false);
+                return new MultiplyResult(MultiplyOutcome.InvalidFactor, 0, 0, 0, false);
 
             bool undoPushed = false;
             int buildingsChanged = 0;
             int fieldsChanged = 0;
+            int skipped = 0;
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var definitions = Catalog.InCategory(category);
 
@@ -418,12 +453,15 @@ namespace CustomizeItRevisited.Core
                     bool buildingChanged = false;
                     foreach (var definition in definitions)
                     {
-                        if (definition.IsBool)
-                            continue;
-
                         decimal original;
                         if (!originals(building, definition.Field, out original))
                             continue;
+
+                        if (definition.IsBool)
+                        {
+                            skipped++;
+                            continue;
+                        }
 
                         decimal stored;
                         bool hasStored = TryGetChange(building, definition.Field, out stored);
@@ -433,7 +471,10 @@ namespace CustomizeItRevisited.Core
                         if (result == original)
                         {
                             if (!hasStored)
+                            {
+                                skipped++;
                                 continue;
+                            }
                             if (!undoPushed) { PushUndo(); undoPushed = true; }
                             RemoveStored(building, definition.Field);
                             buildingChanged = true;
@@ -446,6 +487,10 @@ namespace CustomizeItRevisited.Core
                             buildingChanged = true;
                             fieldsChanged++;
                         }
+                        else
+                        {
+                            skipped++;
+                        }
                     }
 
                     if (buildingChanged)
@@ -453,7 +498,7 @@ namespace CustomizeItRevisited.Core
                 }
             }
 
-            return new MultiplyResult(MultiplyOutcome.Applied, buildingsChanged, fieldsChanged, undoPushed);
+            return new MultiplyResult(MultiplyOutcome.Applied, buildingsChanged, fieldsChanged, skipped, undoPushed);
         }
 
         public int PruneEqualToOriginals(OriginalLookup originals)
@@ -487,7 +532,24 @@ namespace CustomizeItRevisited.Core
 
         internal void AddLoadedKnown(string building, string field, decimal value)
         {
-            SetStored(building, field, value);
+            var definition = Catalog.Find(field);
+            decimal stored = value;
+            if (definition != null)
+                FieldValues.TryNormalize(definition.Kind, value, out stored);
+            SetStored(building, field, stored);
+        }
+
+        internal void RemoveKnown(string building, string field)
+        {
+            RemoveStored(building, field);
+        }
+
+        internal void RestoreFieldForRollback(string building, string field, bool hadValue, decimal value)
+        {
+            if (hadValue)
+                SetStored(building, field, value);
+            else
+                RemoveStored(building, field);
         }
 
         internal void AddLoadedUnknown(string building, string field, string rawValue)
@@ -603,11 +665,16 @@ namespace CustomizeItRevisited.Core
             }
             catch (OverflowException)
             {
-                return current < 0m ? low : high;
+                return NormalizeBound(current < 0m ? low : high, definition);
             }
 
             if (definition.Kind == ValueKind.Whole)
                 product = Math.Round(product, 0, MidpointRounding.AwayFromZero);
+
+            decimal normalized;
+            if (!FieldValues.TryNormalize(definition.Kind, product, out normalized))
+                return current;
+            product = normalized;
 
             if (factor > 1m && product < current)
                 return current;
@@ -616,10 +683,16 @@ namespace CustomizeItRevisited.Core
             if (product == original)
                 return original;
             if (product < low)
-                return low;
+                product = low;
             if (product > high)
-                return high;
-            return product;
+                product = high;
+            return NormalizeBound(product, definition);
+        }
+
+        private static decimal NormalizeBound(decimal value, ValueDefinition definition)
+        {
+            decimal normalized;
+            return FieldValues.TryNormalize(definition.Kind, value, out normalized) ? normalized : value;
         }
 
         private void SetStored(string building, string field, decimal value)

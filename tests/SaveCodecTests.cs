@@ -56,7 +56,7 @@ namespace CustomizeItRevisited.Tests
         {
             var result = SaveCodec.Read(SaveCodec.Write(NewCityResult()));
             var text = SaveCodec.Write(NewCityResult());
-            Assert.Equal("CustomizeItRevisited v2\n", text);
+            Assert.Equal("CustomizeItRevisited v1\n", text);
             Assert.Equal(SaveStatus.Changes, result.Status);
             Assert.Equal(0, result.Changes.TotalChanges);
         }
@@ -134,7 +134,7 @@ namespace CustomizeItRevisited.Tests
         [Fact]
         public void Unknown_buildings_and_fields_survive_read_and_write_unchanged()
         {
-            var header = "CustomizeItRevisited v2\n";
+            var header = "CustomizeItRevisited v1\n";
             var unknownField = "Line1\\nLine2\\tTab\\\\Slash\\r"; // escaped newline, tab, backslash, carriage return
             var text = header
                 + "Missing Building\tm_futureField\tsome\\tvalue\\n\\r\\\\\n"
@@ -164,7 +164,7 @@ namespace CustomizeItRevisited.Tests
         [Fact]
         public void Unknown_building_with_an_unknown_field_round_trips_exactly()
         {
-            var text = "CustomizeItRevisited v2\nGone Building\tm_goneField\tplain text\n";
+            var text = "CustomizeItRevisited v1\nGone Building\tm_goneField\tplain text\n";
             var result = SaveCodec.Read(text);
             Assert.Equal(SaveStatus.Changes, result.Status);
             Assert.Equal(text, SaveCodec.Write(result));
@@ -175,18 +175,18 @@ namespace CustomizeItRevisited.Tests
         [InlineData("CustomizeItRevisited v\n")]
         [InlineData("CustomizeItRevisited v0\n")]
         [InlineData("CustomizeItRevisited v-1\n")]
-        [InlineData("CustomizeItRevisited v2x\n")]
-        [InlineData("CustomizeItRevisited v2\nOnly one column\n")]
-        [InlineData("CustomizeItRevisited v2\nA\tm_rooms\n")]
-        [InlineData("CustomizeItRevisited v2\nA\tm_rooms\t80\textra\n")]
-        [InlineData("CustomizeItRevisited v2\n\tm_rooms\t80\n")]
-        [InlineData("CustomizeItRevisited v2\nA\t\t80\n")]
-        [InlineData("CustomizeItRevisited v2\nA\tm_rooms\t\n")]
-        [InlineData("CustomizeItRevisited v2\nA\tm_rooms\t80\nA\tm_rooms\t90\n")]
-        [InlineData("CustomizeItRevisited v2\nA\tm_rooms\t80\n\n")]
-        [InlineData("CustomizeItRevisited v2\nA\\x\tm_rooms\t80\n")]
-        [InlineData("CustomizeItRevisited v2\nA\\\tm_rooms\t80\n")]
-        [InlineData("CustomizeItRevisited v2\nA\tm_future\\q\t80\n")]
+        [InlineData("CustomizeItRevisited v1x\n")]
+        [InlineData("CustomizeItRevisited v1\nOnly one column\n")]
+        [InlineData("CustomizeItRevisited v1\nA\tm_rooms\n")]
+        [InlineData("CustomizeItRevisited v1\nA\tm_rooms\t80\textra\n")]
+        [InlineData("CustomizeItRevisited v1\n\tm_rooms\t80\n")]
+        [InlineData("CustomizeItRevisited v1\nA\t\t80\n")]
+        [InlineData("CustomizeItRevisited v1\nA\tm_rooms\t\n")]
+        [InlineData("CustomizeItRevisited v1\nA\tm_rooms\t80\nA\tm_rooms\t90\n")]
+        [InlineData("CustomizeItRevisited v1\nA\tm_rooms\t80\n\n")]
+        [InlineData("CustomizeItRevisited v1\nA\\x\tm_rooms\t80\n")]
+        [InlineData("CustomizeItRevisited v1\nA\\\tm_rooms\t80\n")]
+        [InlineData("CustomizeItRevisited v1\nA\tm_future\\q\t80\n")]
         public void Damaged_data_is_reported_as_damaged_and_never_written_over(string text)
         {
             var result = SaveCodec.Read(text);
@@ -202,7 +202,7 @@ namespace CustomizeItRevisited.Tests
         [Fact]
         public void Newer_version_is_reported_and_never_written_over()
         {
-            foreach (var header in new[] { "CustomizeItRevisited v3", "CustomizeItRevisited v99999999999999999999" })
+            foreach (var header in new[] { "CustomizeItRevisited v2", "CustomizeItRevisited v99999999999999999999" })
             {
                 var result = SaveCodec.Read(header + "\nA\tm_rooms\t80\n");
                 Assert.Equal(SaveStatus.NewerVersion, result.Status);
@@ -247,7 +247,7 @@ namespace CustomizeItRevisited.Tests
         [Fact]
         public void Crlf_line_endings_are_accepted()
         {
-            var result = SaveCodec.Read("CustomizeItRevisited v2\r\nFire House\tm_fireTruckCount\t12\r\n");
+            var result = SaveCodec.Read("CustomizeItRevisited v1\r\nFire House\tm_fireTruckCount\t12\r\n");
             Assert.Equal(SaveStatus.Changes, result.Status);
             Assert.True(result.Changes.TryGetChange("Fire House", "m_fireTruckCount", out var value));
             Assert.Equal(12m, value);
@@ -256,7 +256,7 @@ namespace CustomizeItRevisited.Tests
         [Fact]
         public void Saved_hotel_room_costs_out_of_order_are_kept_unapplied_not_damaged()
         {
-            var text = "CustomizeItRevisited v2\nHotel\tm_minRoomCost\t200\nHotel\tm_maxRoomCost\t100\n";
+            var text = "CustomizeItRevisited v1\nHotel\tm_minRoomCost\t200\nHotel\tm_maxRoomCost\t100\n";
             var result = SaveCodec.Read(text);
 
             Assert.Equal(SaveStatus.Changes, result.Status);
@@ -271,7 +271,7 @@ namespace CustomizeItRevisited.Tests
             Assert.Contains("Hotel\tm_minRoomCost\t200\n", SaveCodec.Write(result));
             Assert.Contains("Hotel\tm_maxRoomCost\t100\n", SaveCodec.Write(result));
 
-            var ordered = SaveCodec.Read("CustomizeItRevisited v2\nHotel\tm_minRoomCost\t40\nHotel\tm_maxRoomCost\t120\n");
+            var ordered = SaveCodec.Read("CustomizeItRevisited v1\nHotel\tm_minRoomCost\t40\nHotel\tm_maxRoomCost\t120\n");
             Assert.Equal(SaveStatus.Changes, ordered.Status);
             Assert.Equal(0, ordered.UnappliedCount);
         }
@@ -284,7 +284,7 @@ namespace CustomizeItRevisited.Tests
         public void One_unusable_value_is_named_and_kept_while_the_rest_of_the_city_loads(
             string badLine, UnappliedReason reason, string rawValue)
         {
-            var text = "CustomizeItRevisited v2\n" + badLine + "\nFire House\tm_fireTruckCount\t12\n";
+            var text = "CustomizeItRevisited v1\n" + badLine + "\nFire House\tm_fireTruckCount\t12\n";
             var result = SaveCodec.Read(text);
 
             Assert.Equal(SaveStatus.Changes, result.Status);
@@ -313,7 +313,7 @@ namespace CustomizeItRevisited.Tests
         [Fact]
         public void Prune_removes_values_equal_to_the_original_and_keeps_missing_assets()
         {
-            var text = "CustomizeItRevisited v2\n"
+            var text = "CustomizeItRevisited v1\n"
                 + "Fire House\tm_fireTruckCount\t10\n"
                 + "Missing Asset\tm_rooms\t80\n"
                 + "Unknown Building\tm_futureField\tkeep me\n";

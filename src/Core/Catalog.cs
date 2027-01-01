@@ -157,6 +157,20 @@ namespace CustomizeItRevisited.Core
                 normalized = input == 0m ? 0m : 1m;
             }
 
+            if (input < Min || input > Max)
+            {
+                error = ParseError.OutOfRange;
+                return false;
+            }
+
+            decimal stored;
+            if (!FieldValues.TryNormalize(Kind, normalized, out stored))
+            {
+                error = ParseError.InvalidNumber;
+                return false;
+            }
+            normalized = stored;
+
             if (normalized < Min || normalized > Max)
             {
                 error = ParseError.OutOfRange;
@@ -300,7 +314,7 @@ namespace CustomizeItRevisited.Core
             D("m_snowTruckCount", "Snowplow Count", ValueCategory.Service, ValueKind.Whole, 0m, 1000m, null),
             D("m_sortingRate", "Sorting Rate", ValueCategory.Service, ValueKind.Whole, 0m, 1000000m, null),
             D("m_storageBufferSize", "Storage Buffer Size", ValueCategory.Service, ValueKind.Whole, 100m, 10000000m, null),
-            D("m_storageCapacity", "Storage Capacity", ValueCategory.Service, ValueKind.Whole, 1m, 1000000000m, null),
+            D("m_storageCapacity", "Storage Capacity", ValueCategory.Service, ValueKind.Whole, 1m, 6553500m, null),
             D("m_storageDelta", "Storage Delta", ValueCategory.AreaEffects, ValueKind.Whole, -100m, 100m, null),
             D("m_studentCount", "Student Count", ValueCategory.Service, ValueKind.Whole, 0m, 10000m, null),
             D("m_taxBonus", "Tax Bonus", ValueCategory.AreaEffects, ValueKind.Whole, 0m, 1000m, null),
@@ -335,6 +349,11 @@ namespace CustomizeItRevisited.Core
 
         private static readonly Dictionary<string, ValueDefinition> ByField = BuildIndex();
         private static readonly IList<ValueDefinition> ReadOnlyRows = Array.AsReadOnly(Rows);
+        private static readonly Dictionary<string, string[]> ExcludedClasses =
+            new Dictionary<string, string[]>(StringComparer.Ordinal)
+            {
+                { "m_noiseRadius", new[] { "AirportBuildingAI", "MainCampusBuildingAI" } },
+            };
 
         private static Dictionary<string, ValueDefinition> BuildIndex()
         {
@@ -365,6 +384,31 @@ namespace CustomizeItRevisited.Core
                 if (row.Category == category)
                     list.Add(row);
             return list;
+        }
+
+        public static bool IsExcludedForClass(string field, Type aiType)
+        {
+            if (field == null || aiType == null)
+                return false;
+            for (Type type = aiType; type != null && type != typeof(object); type = type.BaseType)
+            {
+                if (IsExcludedForClassName(field, type.Name))
+                    return true;
+            }
+            return false;
+        }
+
+        public static bool IsExcludedForClassName(string field, string className)
+        {
+            string[] names;
+            if (field == null || className == null || !ExcludedClasses.TryGetValue(field, out names))
+                return false;
+            foreach (var name in names)
+            {
+                if (name == className)
+                    return true;
+            }
+            return false;
         }
 
         private static ValueDefinition D(string field, string label, ValueCategory category, ValueKind kind,

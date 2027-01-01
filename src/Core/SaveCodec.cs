@@ -71,7 +71,7 @@ namespace CustomizeItRevisited.Core
     public static class SaveCodec
     {
         public const string FormatName = "CustomizeItRevisited";
-        public const int FormatVersion = 2;
+        public const int FormatVersion = 1;
         private const string HotelRecord = "~hotel";
 
         private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);

@@ -33,7 +33,7 @@ namespace CustomizeItRevisited.Core
     public interface IPrefabValueStore
     {
         void CaptureOriginals();
-        void RestoreOriginals();
+        void RestoreOriginals(bool adjustCampusTotals);
         bool TryGetOriginal(string building, string field, out decimal value);
         bool TryApply(string building, string field, decimal value);
         void ApplyFinished();
@@ -71,11 +71,6 @@ namespace CustomizeItRevisited.Core
         public GameSession(ISessionLog log)
         {
             _log = log ?? SilentLog;
-        }
-
-        public WorldKind World
-        {
-            get { lock (_gate) return _world; }
         }
 
         public bool IsActive
@@ -194,15 +189,15 @@ namespace CustomizeItRevisited.Core
 
         public void Unload(IPrefabValueStore store)
         {
-            RestoreAndClear(store);
+            RestoreAndClear(store, false);
         }
 
         public void Release(IPrefabValueStore store)
         {
-            RestoreAndClear(store);
+            RestoreAndClear(store, true);
         }
 
-        private void RestoreAndClear(IPrefabValueStore store)
+        private void RestoreAndClear(IPrefabValueStore store, bool adjustCampusTotals)
         {
             lock (_gate)
             {
@@ -214,7 +209,7 @@ namespace CustomizeItRevisited.Core
                     return;
                 try
                 {
-                    store.RestoreOriginals();
+                    store.RestoreOriginals(adjustCampusTotals);
                 }
                 catch (Exception ex)
                 {
@@ -234,14 +229,6 @@ namespace CustomizeItRevisited.Core
             _loadResult = null;
             _changes = null;
             _pendingReport = null;
-        }
-
-        public bool Edit(Action<CityChanges> action)
-        {
-            lock (_gate)
-            {
-                return EditLocked(_token, action);
-            }
         }
 
         public bool RunQueued(long token, Action<CityChanges> action)
@@ -358,15 +345,38 @@ namespace CustomizeItRevisited.Core
                 foreach (var field in names)
                 {
                     decimal value = fields[field];
+                    bool applied;
+                    string failure = null;
                     try
                     {
-                        store.TryApply(building, field, value);
+                        applied = store.TryApply(building, field, value);
                     }
                     catch (Exception ex)
                     {
-                        _log.Log("Skipped " + building + "." + field + ": " + ex.Message);
+                        applied = false;
+                        failure = ex.Message;
+                    }
+                    if (!applied)
+                    {
+                        if (HasOriginal(store, building, field))
+                            _changes.RemoveKnown(building, field);
+                        if (failure != null)
+                            _log.Log("Skipped " + building + "." + field + ": " + failure);
                     }
                 }
+            }
+        }
+
+        private bool HasOriginal(IPrefabValueStore store, string building, string field)
+        {
+            try
+            {
+                decimal original;
+                return store.TryGetOriginal(building, field, out original);
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 
