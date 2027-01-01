@@ -209,10 +209,5 @@ namespace CustomizeItRevisited.Core
         {
             return new List<FactorChoice>(FactorValues);
         }
-
-        public static string CategoryLabel(ValueCategory category)
-        {
-            return ValueText.CategoryTitle(category);
-        }
     }
 }

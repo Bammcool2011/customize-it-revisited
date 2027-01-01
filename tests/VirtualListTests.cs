@@ -12,7 +12,6 @@ namespace CustomizeItRevisited.Tests
             Assert.Equal(0, range.FirstIndex);
             Assert.Equal(0, range.Count);
             Assert.Equal(0f, range.MaxScroll);
-            Assert.Equal(0, VirtualList.PoolSize(40f, 0f));
         }
 
         [Fact]
@@ -22,7 +21,6 @@ namespace CustomizeItRevisited.Tests
             Assert.Equal(0, top.FirstIndex);
             Assert.Equal(10, top.Count);
             Assert.Equal(47600f, top.MaxScroll);
-            Assert.Equal(11, VirtualList.PoolSize(40f, 400f));
 
             ListRange scrolled = VirtualList.Compute(1200, 40f, 400f, 405f);
             Assert.Equal(10, scrolled.FirstIndex);

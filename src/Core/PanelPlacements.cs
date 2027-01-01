@@ -3,28 +3,18 @@ using System.Collections.Generic;
 
 namespace CustomizeItRevisited.Core
 {
-    public enum ButtonAnchor
-    {
-        BottomLeft
-    }
-
     public sealed class PanelPlacement
     {
-        public PanelPlacement(string panelName, string buildingField, string buildingProperty,
-            ButtonAnchor anchor, float offsetX, float offsetY)
+        public PanelPlacement(string panelName, string buildingField, float offsetX, float offsetY)
         {
             PanelName = panelName;
             BuildingField = buildingField;
-            BuildingProperty = buildingProperty;
-            Anchor = anchor;
             OffsetX = offsetX;
             OffsetY = offsetY;
         }
 
         public string PanelName { get; private set; }
         public string BuildingField { get; private set; }
-        public string BuildingProperty { get; private set; }
-        public ButtonAnchor Anchor { get; private set; }
         public float OffsetX { get; private set; }
         public float OffsetY { get; private set; }
         public string ButtonName { get { return PanelPlacements.ButtonName; } }
@@ -36,7 +26,6 @@ namespace CustomizeItRevisited.Core
         public const string ButtonName = "CustomizeItRevisitedButton";
         public const string ButtonText = "Customize It";
         private const string Field = "m_InstanceID";
-        private const string Property = "Building";
 
         private static readonly PanelPlacement[] Placements =
         {
@@ -54,22 +43,12 @@ namespace CustomizeItRevisited.Core
 
         private static PanelPlacement P(string panelName, float offsetX, float offsetY)
         {
-            return new PanelPlacement(panelName, Field, Property, ButtonAnchor.BottomLeft, offsetX, offsetY);
+            return new PanelPlacement(panelName, Field, offsetX, offsetY);
         }
 
         public static IList<PanelPlacement> All
         {
             get { return new List<PanelPlacement>(Placements); }
-        }
-
-        public static PanelPlacement Find(string panelName)
-        {
-            foreach (PanelPlacement placement in Placements)
-            {
-                if (string.Equals(placement.PanelName, panelName, StringComparison.Ordinal))
-                    return placement;
-            }
-            return null;
         }
     }
 }

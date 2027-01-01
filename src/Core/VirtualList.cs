@@ -30,13 +30,6 @@ namespace CustomizeItRevisited.Core
             return scrollOffset;
         }
 
-        public static int PoolSize(float itemHeight, float viewportHeight)
-        {
-            if (itemHeight <= 0f || viewportHeight <= 0f)
-                return 0;
-            return (int)Math.Ceiling(viewportHeight / itemHeight) + 1;
-        }
-
         public static ListRange Compute(int itemCount, float itemHeight, float viewportHeight, float scrollOffset)
         {
             if (itemCount <= 0 || itemHeight <= 0f || viewportHeight <= 0f)

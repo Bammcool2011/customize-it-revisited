@@ -28,15 +28,11 @@ namespace CustomizeItRevisited.Tests
             {
                 Assert.True(seen.Add(placement.PanelName));
                 Assert.Equal("m_InstanceID", placement.BuildingField);
-                Assert.Equal("Building", placement.BuildingProperty);
-                Assert.Equal(ButtonAnchor.BottomLeft, placement.Anchor);
                 Assert.True(placement.OffsetX >= 0f);
                 Assert.True(placement.OffsetY >= 0f);
                 Assert.Equal("CustomizeItRevisitedButton", placement.ButtonName);
                 Assert.Equal("Customize It", placement.ButtonText);
             }
-            Assert.NotNull(PanelPlacements.Find("ChirpXPanel"));
-            Assert.Null(PanelPlacements.Find("ZonedBuildingWorldInfoPanel"));
         }
 
         private static string[] Names(IList<PanelPlacement> placements)

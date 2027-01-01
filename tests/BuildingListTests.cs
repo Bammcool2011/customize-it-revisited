@@ -49,7 +49,10 @@ namespace CustomizeItRevisited.Tests
 
             BuildingListResult changed = BuildingList.Build(Sample(), "All categories", true, selection, null, CityStatus.Active);
             Assert.Equal(2, changed.Rows.Count);
-            Assert.Equal("Original", changed.Rows[0].Row.Changed ? "Original" : changed.Rows[0].Row.Changed ? "Original" : "Original");
+            Assert.Equal("fire", changed.Rows[0].Row.Name);
+            Assert.Equal("2 changed", changed.Rows[0].StatusText);
+            Assert.Equal("hotel", changed.Rows[1].Row.Name);
+            Assert.Equal("1 changed", changed.Rows[1].StatusText);
             foreach (BuildingListItemState row in changed.Rows)
             {
                 Assert.True(row.Changed);
@@ -113,7 +116,7 @@ namespace CustomizeItRevisited.Tests
             Assert.Equal("2", factors[1].FactorText);
             Assert.Equal("Half", factors[2].Label);
             Assert.Equal("0.5", factors[2].FactorText);
-            Assert.Equal("Area effects", ManageChoices.CategoryLabel(ValueCategory.AreaEffects));
+            Assert.Equal("Area effects", ValueText.CategoryTitle(ValueCategory.AreaEffects));
         }
     }
 }
