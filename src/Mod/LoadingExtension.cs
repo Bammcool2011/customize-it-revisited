@@ -13,6 +13,7 @@ namespace CustomizeItRevisited
         public override void OnReleased()
         {
             ModHost.ReleaseOriginals("LoadingExtension.OnReleased");
+            CityUi.DestroyAll();
             base.OnReleased();
         }
 
@@ -22,15 +23,22 @@ namespace CustomizeItRevisited
             if (loadingManager != null)
                 ModHost.AttachLoading(loadingManager);
             if (ModHost.IsGameMode(mode))
+            {
                 ModHost.BeginGameLevel();
+                CityUi.Create();
+            }
             else
+            {
                 ModHost.SetEditor();
+                CityUi.DestroyAll();
+            }
         }
 
         public override void OnLevelUnloading()
         {
             base.OnLevelUnloading();
             ModHost.UnloadCity();
+            CityUi.DestroyAll();
         }
     }
 }

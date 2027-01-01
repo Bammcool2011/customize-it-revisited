@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ColossalFramework;
 using CustomizeItRevisited.Core;
 
 namespace CustomizeItRevisited
@@ -65,6 +66,70 @@ namespace CustomizeItRevisited
         private delegate TResult ResultMaker<TResult>();
 
         public static event EventHandler<ValuesChangedEventArgs> ValuesChanged;
+
+        // Main thread.
+        public static CityStatus GetCityStatus()
+        {
+            GameSession session = ModHost.Session;
+            if (!session.IsActive)
+                return CityStatus.Inactive;
+            return session.IsReadOnly ? CityStatus.ReadOnly : CityStatus.Active;
+        }
+
+        // Main thread.
+        public static bool CanUndo()
+        {
+            bool canUndo = false;
+            ModHost.Session.Read(delegate(CityChanges changes)
+            {
+                canUndo = changes.CanUndo;
+            });
+            return canUndo;
+        }
+
+        // Main thread. The panel shows one placed building; edits apply to that building's prefab type.
+        public static EditableBuildingInfo GetPlacedBuilding(ushort buildingId)
+        {
+            if (buildingId == 0)
+                return null;
+            GameSession session = ModHost.Session;
+            if (!session.IsActive)
+                return null;
+            if (!Singleton<BuildingManager>.exists)
+                return null;
+            BuildingManager manager = Singleton<BuildingManager>.instance;
+            if (manager == null || buildingId >= manager.m_buildings.m_buffer.Length)
+                return null;
+            Building building = manager.m_buildings.m_buffer[buildingId];
+            BuildingInfo info = building.Info;
+            if (info == null)
+                return null;
+            return FindEditableBuilding(info.name);
+        }
+
+        // Main thread.
+        public static EditableBuildingInfo FindEditableBuilding(string name)
+        {
+            if (name == null)
+                return null;
+            GameSession session = ModHost.Session;
+            if (!session.IsActive)
+                return null;
+            PrefabValueStore store = ModHost.Store;
+            ISessionLog log = ModHost.LogSink;
+            int changed = 0;
+            session.Read(delegate(CityChanges changes)
+            {
+                changed = changes.ChangedFieldCount(name);
+            });
+            foreach (PrefabEntry entry in store.GetEntries())
+            {
+                if (!string.Equals(entry.Name, name, StringComparison.Ordinal) || entry.ReadOnly)
+                    continue;
+                return new EditableBuildingInfo(entry.Name, entry.GetTitle(log), entry.Category, changed);
+            }
+            return null;
+        }
 
         // Main thread.
         public static IList<EditableBuildingInfo> ListEditableBuildings()

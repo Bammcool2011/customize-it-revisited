@@ -17,6 +17,7 @@ namespace CustomizeItRevisited
         public void OnDisabled()
         {
             ModHost.ReleaseOriginals("Mod.OnDisabled");
+            CityUi.DestroyAll();
         }
     }
 }
