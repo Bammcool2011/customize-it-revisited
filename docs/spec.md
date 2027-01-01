@@ -14,8 +14,10 @@
 
 - Values are saved inside the city's save game. A new city starts from the game's own values. There are no presets, no global settings file and no reading of old Customize It files.
 - Only the values a player changed are stored, as building name, field name and value.
+- For a hotel whose type has changed values, each hotel's room price is saved beside the changes as a hotel price record with its building id, building name and price. It is put back on load only if that building is still a hotel of that type.
 - "Original" is the value the building had when the city was loaded, before this mod touched it.
 - Leaving a city puts every original value back before another city loads.
+- A scenario carries the changes of the city it was made from, as its author made it.
 - A save made with the mod still loads without it.
 - A stored building or value that is missing now (an asset not loaded, a DLC switched off) is kept in the save, not dropped.
 - Saved data that cannot be read is never overwritten: the mod keeps the stored bytes, changes nothing and tells the player.
