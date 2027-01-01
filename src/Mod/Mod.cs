@@ -13,5 +13,10 @@ namespace CustomizeItRevisited
         {
             get { return "Edit the values of placed buildings while you play."; }
         }
+
+        public void OnDisabled()
+        {
+            ModHost.ReleaseOriginals("Mod.OnDisabled");
+        }
     }
 }
